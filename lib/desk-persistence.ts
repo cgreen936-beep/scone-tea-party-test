@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { SEEDED_BOX_STOCK } from "@/lib/box-stock";
 import type { CatalogueItem, EditableRecipe } from "@/lib/costing";
+import { parseExtraIngredients, parseIngredientProfiles, type IngredientProfile } from "@/lib/ingredient-book";
 
 const STORAGE_KEY = "scone-sarah-desk-edits";
 
@@ -15,6 +16,10 @@ export interface DeskEdits {
   stockSettled: Record<string, true>;
   /** Dates whose 19:00 London settlement has already run. */
   settledDate: Record<string, true>;
+  /** Saved supplier, pack, and shopping link edits for seeded ingredients. */
+  ingredientProfiles: Record<string, IngredientProfile>;
+  /** Ingredients Sarah added on the Ingredients tab. */
+  extraIngredients: CatalogueItem[];
 }
 
 const EMPTY: DeskEdits = {
@@ -24,6 +29,8 @@ const EMPTY: DeskEdits = {
   completed: {},
   stockSettled: {},
   settledDate: {},
+  ingredientProfiles: {},
+  extraIngredients: [],
 };
 
 const SEEDED_VIEW: DeskEdits = {
@@ -33,6 +40,8 @@ const SEEDED_VIEW: DeskEdits = {
   completed: {},
   stockSettled: {},
   settledDate: {},
+  ingredientProfiles: {},
+  extraIngredients: [],
 };
 
 let presented: DeskEdits = SEEDED_VIEW;
@@ -45,7 +54,9 @@ function present(stored: DeskEdits): DeskEdits {
     Object.keys(stored.completed).length === 0 &&
     Object.keys(stored.stock).length === 0 &&
     Object.keys(stored.stockSettled).length === 0 &&
-    Object.keys(stored.settledDate).length === 0;
+    Object.keys(stored.settledDate).length === 0 &&
+    Object.keys(stored.ingredientProfiles).length === 0 &&
+    stored.extraIngredients.length === 0;
   if (untouched) return SEEDED_VIEW;
   const next: DeskEdits = { ...stored, stock: { ...SEEDED_BOX_STOCK, ...stored.stock } };
   const raw = JSON.stringify(next);
@@ -143,6 +154,8 @@ function readStored(): DeskEdits {
       completed: completedRecord(row.completed),
       stockSettled: flagRecord(row.stockSettled, (key) => key.trim().length > 0),
       settledDate: flagRecord(row.settledDate, (key) => /^\d{4}-\d{2}-\d{2}$/.test(key)),
+      ingredientProfiles: parseIngredientProfiles(row.ingredientProfiles),
+      extraIngredients: parseExtraIngredients(row.extraIngredients),
     };
     if (migrated.changed) {
       cachedRaw = JSON.stringify(cached);

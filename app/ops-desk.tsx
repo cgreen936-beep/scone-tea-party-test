@@ -59,8 +59,9 @@ import { setMileOverride, setMileageRate, useMileageSettings } from "@/lib/milea
 import { useSoloMinutes } from "@/lib/solo-capacity";
 import { extractPostcode, orderSizeLabel, planDeliveryDays, tightSlotClashes, tightSlotMessage, type RouteOrder } from "@/lib/delivery-route";
 import { applyCatalogueCosts, getDeskEdits, mergeSavedRecipes, updateDeskEdits, useDeskEdits } from "@/lib/desk-persistence";
+import { applyIngredientBook, diffIngredientBook } from "@/lib/ingredient-book";
+import { shoppingLinkFor } from "@/lib/shopping-link";
 import { settleUsedStock } from "@/lib/stock-settlement";
-import { isMorrisonsProductUrl, resolveMorrisonsUrl } from "@/lib/morrisons-url";
 import { useMenuTemplates } from "@/lib/menu-templates";
 import { driverSuggestion, settleDayPeople } from "@/lib/day-labour";
 import { addExtraStaff, materializeExtraStaff, removeExtraStaff, setDriverOn, setExtraStaffOn, setSarahOpen, updateExtraStaff, useDayLabour } from "@/lib/day-labour-store";
@@ -98,6 +99,7 @@ import { mergePulledWixOrders, pushCorporateOrderToWix, type ReadonlyPullResult 
 import { confirmCorporateSubmission, noteCorporateWixHold, saveCorporateSubmission, useCorporateSubmissions } from "@/lib/corporate-submissions";
 import { saveOrderMark } from "@/lib/corporate-order-marks";
 import CorporateOrdersPanel from "./corporate-orders-panel";
+import IngredientsPanel from "./ingredients-panel";
 import { normalizeLocalOrder } from "@/lib/wix-order-fields";
 
 type TabId =
@@ -147,6 +149,8 @@ interface IngredientRow {
   packSize: number;
   packLabel: string;
   url: string;
+  supplier: string;
+  channel: "morrisons" | "other";
   packPrice: number;
   packs: number;
 }
@@ -154,7 +158,10 @@ interface IngredientRow {
 interface ShoppingListItem {
   stockKey: string;
   name: string;
+  supplier: string;
   morrisonsUrl: string;
+  shoppingUrl: string;
+  savedLink: boolean;
   required: number;
   requiredUnit: string;
   inStock: number;
@@ -226,7 +233,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: Array<{ id: TabId; l
     label: "Items & ingredients",
     items: [
       { id: "menu", label: "Menu items, recipes & costs" },
-      { id: "ingredients", label: "Current stock & pack requirements" },
+      { id: "ingredients", label: "Ingredients" },
       { id: "supplies", label: "Ingredients & suppliers" },
     ],
   },
@@ -234,7 +241,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: Array<{ id: TabId; l
     id: "ordering",
     label: "Ordering and shopping lists",
     items: [
-      { id: "trolley", label: "Morrisons shopping list" },
+      { id: "trolley", label: "Complete shopping list" },
       { id: "cups", label: "Cups Direct" },
       { id: "add-supplier", label: "Add new supplier" },
     ],
@@ -541,6 +548,9 @@ function aggregateIngredients(
       for (const ingredient of recipe.ingredients) {
         const key = `${ingredient.name}|${ingredient.packLabel}|${ingredient.morrisonsUrl}`;
         const existing = totals.get(key);
+        const match =
+          catalogue.find((entry) => entry.packLabel === ingredient.packLabel && entry.name === ingredient.name) ??
+          catalogue.find((entry) => entry.name === ingredient.name);
         const rawAmount = ingredient.amountPerUnit * line.quantity;
         if (existing) existing.rawAmount += rawAmount;
         else {
@@ -551,6 +561,8 @@ function aggregateIngredients(
             packSize: ingredient.packSize,
             packLabel: ingredient.packLabel,
             url: ingredient.morrisonsUrl,
+            supplier: match?.supplier ?? "",
+            channel: match?.channel === "morrisons" ? "morrisons" : "other",
             packPrice: cataloguePrice(catalogue, ingredient.packLabel),
           });
         }
@@ -587,24 +599,36 @@ function applyStock(rows: IngredientRow[], stock: Record<string, number>): Stock
 }
 
 function toShoppingList(rows: StockedIngredientRow[]): ShoppingListItem[] {
-  return rows
-    .filter((row) => row.url.startsWith("http"))
-    .map((row) => ({
+  return rows.map((row) => {
+    const link = shoppingLinkFor({
+      name: row.ingredient,
+      supplier: row.supplier,
+      shoppingUrl: row.url,
+      channel: row.channel,
+    });
+    return {
       stockKey: row.key,
       name: row.ingredient,
-      morrisonsUrl: resolveMorrisonsUrl(row.url, row.ingredient),
+      supplier: row.supplier || (row.channel === "morrisons" ? "Morrisons" : "Other supplier"),
+      morrisonsUrl: link.href,
+      shoppingUrl: link.href,
+      savedLink: link.saved,
       required: row.rawAmount,
       requiredUnit: row.unit,
       inStock: row.inStock,
       netToBuy: row.netAmount,
       trolleyPacks: row.netPacks,
-    }));
+    };
+  });
 }
 
 function shoppingListExport(items: ShoppingListItem[]): Array<Omit<ShoppingListItem, "stockKey">> {
   return items.map((item) => ({
     name: item.name,
+    supplier: item.supplier,
     morrisonsUrl: item.morrisonsUrl,
+    shoppingUrl: item.shoppingUrl,
+    savedLink: item.savedLink,
     required: item.required,
     requiredUnit: item.requiredUnit,
     inStock: item.inStock,
@@ -864,24 +888,29 @@ export default function OpsDesk({
     [importedMorrisons],
   );
   const seededRecipes = useMemo(() => seedRecipes(), []);
-  const catalogue = useMemo(
-    () => applyCatalogueCosts(seededCatalogue, desk.catalogueCosts),
-    [desk.catalogueCosts, seededCatalogue],
-  );
+  const catalogue = useMemo(() => {
+    const booked = applyIngredientBook(seededCatalogue, desk.ingredientProfiles, desk.extraIngredients);
+    return applyCatalogueCosts(booked, desk.catalogueCosts);
+  }, [desk.catalogueCosts, desk.extraIngredients, desk.ingredientProfiles, seededCatalogue]);
   const editableRecipes = useMemo(
     () => mergeSavedRecipes(seededRecipes, desk.recipes),
     [desk.recipes, seededRecipes],
   );
   const stockOnHand = desk.stock;
   const setCatalogue: Dispatch<SetStateAction<CatalogueItem[]>> = (action) => {
-    const current = applyCatalogueCosts(seededCatalogue, getDeskEdits().catalogueCosts);
+    const edits = getDeskEdits();
+    const current = applyCatalogueCosts(
+      applyIngredientBook(seededCatalogue, edits.ingredientProfiles, edits.extraIngredients),
+      edits.catalogueCosts,
+    );
     const next = typeof action === "function" ? action(current) : action;
-    const costs: Record<string, number> = {};
-    for (const item of next) {
-      const seed = seededCatalogue.find((entry) => entry.id === item.id);
-      if (!seed || Math.abs(seed.cost - item.cost) > 0.0001) costs[item.id] = item.cost;
-    }
-    updateDeskEdits((edits) => ({ ...edits, catalogueCosts: costs }));
+    const book = diffIngredientBook(seededCatalogue, next);
+    updateDeskEdits((stored) => ({
+      ...stored,
+      catalogueCosts: book.costs,
+      ingredientProfiles: book.profiles,
+      extraIngredients: book.extras,
+    }));
   };
   const setEditableRecipes: Dispatch<SetStateAction<EditableRecipe[]>> = (action) => {
     const current = mergeSavedRecipes(seededRecipes, getDeskEdits().recipes);
@@ -1462,18 +1491,19 @@ export default function OpsDesk({
     return stockedRows.filter((row) => `${row.ingredient} ${row.packLabel}`.toLowerCase().includes(needle));
   }, [stockedRows, supplySearch]);
   const shoppingList = useMemo(() => toShoppingList(stockedRows), [stockedRows]);
+  const restockList = useMemo(() => shoppingList.filter((item) => item.netToBuy > 0), [shoppingList]);
   const orderList = useMemo(
     () =>
-      shoppingList
-        .filter((item) => item.trolleyPacks > 0)
+      restockList
+        .filter((item) => /morrison/i.test(item.supplier) && (!item.savedLink || item.shoppingUrl.includes("groceries.morrisons.com")))
         .map((item) => ({
           name: item.name,
           trolleyPacks: item.trolleyPacks,
           netToBuy: item.netToBuy,
           unit: item.requiredUnit,
-          morrisonsUrl: item.morrisonsUrl,
+          morrisonsUrl: item.shoppingUrl,
         })),
-    [shoppingList],
+    [restockList],
   );
   const draftTotal = lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
   const companyHistory = useMemo(
@@ -2355,7 +2385,7 @@ export default function OpsDesk({
 
   async function copyShoppingList() {
     try {
-      await navigator.clipboard.writeText(JSON.stringify(shoppingListExport(shoppingList), null, 2));
+      await navigator.clipboard.writeText(JSON.stringify(shoppingListExport(restockList), null, 2));
       setCopied(true);
       setCopyError("");
       window.setTimeout(() => setCopied(false), 2000);
@@ -2365,7 +2395,7 @@ export default function OpsDesk({
   }
 
   function downloadShoppingList() {
-    const blob = new Blob([JSON.stringify(shoppingListExport(shoppingList), null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(shoppingListExport(restockList), null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -2378,7 +2408,7 @@ export default function OpsDesk({
 
   async function orderFromMorrisons() {
     if (orderList.length === 0) {
-      setCopyError("Every Morrisons line is already covered. Nothing to order.");
+      setCopyError("No Morrisons lines need buying. Other suppliers stay on the complete shopping list.");
       setOrderNote("");
       return;
     }
@@ -2468,10 +2498,10 @@ export default function OpsDesk({
     setFormError("");
   }
 
-  function openMorrisonsLinks() {
-    const links = shoppingList.filter((item) => item.trolleyPacks > 0).map((item) => item.morrisonsUrl).filter(Boolean);
+  function openSupplierLinks() {
+    const links = restockList.map((item) => item.shoppingUrl).filter(Boolean);
     if (links.length === 0) {
-      setCopyError("Every Morrisons line is already covered. Nothing to open.");
+      setCopyError("Nothing needs buying in this range.");
       return;
     }
     const text = links.join("\n");
@@ -2487,7 +2517,7 @@ export default function OpsDesk({
     setOrderNote(
       blocked > 0
         ? `${blocked} tabs were blocked. Allow pop-ups for this site, or use the copied list and open each row link.`
-        : "Opened the Morrisons links that the browser allowed. The full link list is on the clipboard.",
+        : "Opened the supplier links that the browser allowed. The full link list is on the clipboard.",
     );
   }
 
@@ -2531,10 +2561,17 @@ export default function OpsDesk({
             <p className="px-3 pt-4 pb-1 text-xs font-semibold tracking-[0.12em] text-[#7d3044] uppercase">Ordering and shopping lists</p>
             <button
               type="button"
+              className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === "ingredients" ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
+              onClick={() => openPage("ingredients")}
+            >
+              Ingredients
+            </button>
+            <button
+              type="button"
               className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === "trolley" ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
               onClick={() => openPage("trolley")}
             >
-              Morrisons shopping list
+              Complete shopping list
             </button>
             <button
               type="button"
@@ -4517,10 +4554,10 @@ export default function OpsDesk({
           <section
             className="mt-6"
             role="tabpanel"
-            aria-label={tab === "ingredients" ? "Current stock and pack requirements" : "Shopping list"}
+            aria-label={tab === "ingredients" ? "Ingredients" : "Complete shopping list"}
           >
             <h2 className="mb-4 text-xl font-semibold">
-              {tab === "ingredients" ? "Current stock & pack requirements" : "Shopping list"}
+              {tab === "ingredients" ? "Ingredients" : "Complete shopping list"}
             </h2>
             <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="grid flex-1 gap-4 sm:grid-cols-2">
@@ -4594,12 +4631,18 @@ export default function OpsDesk({
 
             {tab === "ingredients" ? (
               <div className="mt-4">
-                <h2 className="text-lg font-semibold">Raw ingredients, rounded up to Morrisons packs</h2>
+                <IngredientsPanel
+                  catalogue={catalogue}
+                  stock={stockOnHand}
+                  onChangeCatalogue={setCatalogue}
+                  onChangeStock={setStockOnHand}
+                />
+                <h2 className="mt-8 text-lg font-semibold">Raw ingredients, rounded up to shop packs</h2>
                 <p className="mt-1 text-sm leading-6 text-[#5c5146]">
                   Each ordered platter or portion uses one recipe unit from the matrix. Required is that
                   amount. Net to buy subtracts what is in stock, then packs round up to the shop pack.
                   Covered lines stay visible at 0. Packaging from other suppliers is listed here
-                  and left off the Morrisons trolley. An extra large sandwich platter is 10
+                  and on the complete shopping list with its saved supplier link. An extra large sandwich platter is 10
                   sandwiches and uses 1 seeded loaf plus 1 farmhouse loaf. A standard loaf platter is also
                   10 sandwiches. Smaller boxes keep their own count: small and children&apos;s platters are 5,
                   the large classic platter is 8, gluten-free is 8, brioche and bagels are 8, and bread buns
@@ -4627,16 +4670,23 @@ export default function OpsDesk({
                           <td className="px-3 py-3 font-medium">{row.ingredient}</td>
                           <td className="px-3 py-3">
                             {row.packLabel} ({formatNumber(row.packSize)} {unitWord(row.packSize, row.unit)})
-                            {row.url.startsWith("https://groceries.morrisons.com") ? (
-                              <>
-                                {" "}
-                                <a className="font-semibold text-[#7d3044] underline" href={row.url} target="_blank" rel="noopener noreferrer">
-                                  {isMorrisonsProductUrl(row.url) ? "Product" : "Search"}
-                                </a>
-                              </>
-                            ) : row.url.startsWith("http") ? null : (
-                              " · other supplier"
-                            )}
+                            {(() => {
+                              const link = shoppingLinkFor({
+                                name: row.ingredient,
+                                supplier: row.supplier,
+                                shoppingUrl: row.url,
+                                channel: row.channel,
+                              });
+                              return (
+                                <>
+                                  {" "}
+                                  <a className="font-semibold text-[#7d3044] underline" href={link.href} target="_blank" rel="noopener noreferrer">
+                                    {link.saved ? "Open supplier link" : "Search link"}
+                                  </a>
+                                  {row.supplier ? ` · ${row.supplier}` : ""}
+                                </>
+                              );
+                            })()}
                           </td>
                           <td className="px-3 py-3 tabular-nums">
                             {formatNumber(row.rawAmount)} {unitWord(row.rawAmount, row.unit)}
@@ -4717,30 +4767,30 @@ export default function OpsDesk({
                   >
                     Order from Morrisons
                   </button>
-                  <button type="button" className={secondaryClass} onClick={openMorrisonsLinks} disabled={orderList.length === 0}>
-                    One-click open Morrisons list
+                  <button type="button" className={secondaryClass} onClick={openSupplierLinks} disabled={restockList.length === 0}>
+                    Open supplier links
                   </button>
                   <MorrisonsWizard />
                   <button
                     type="button"
                     className={secondaryClass}
                     onClick={copyShoppingList}
-                    disabled={shoppingList.length === 0}
+                    disabled={restockList.length === 0}
                   >
                     <ClipboardCopy aria-hidden="true" size={16} />
-                    {copied ? "Copied" : "Copy shopping list"}
+                    {copied ? "Copied" : "Copy complete shopping list"}
                   </button>
                   <button
                     type="button"
                     className={secondaryClass}
                     onClick={downloadShoppingList}
-                    disabled={shoppingList.length === 0}
+                    disabled={restockList.length === 0}
                   >
                     Download shopping-list.json
                   </button>
                 </div>
                 <p className="mt-3 text-sm leading-6 text-[#5c5146]">
-                  The full list stays here. Type the amount already in the kitchen and the net to buy updates. Green is covered, orange is partly in stock, and red still needs buying.
+                  The complete shopping list gathers every ingredient that still needs buying in this range, from Morrisons and from other suppliers. Each row opens the saved supplier link. When no link is saved, it opens a search for that item.
                 </p>
                 {orderNote ? <p className="mt-3 text-sm leading-6 text-[#3d342b]">{orderNote}</p> : null}
                 <details className="no-print mt-4 rounded-lg border border-[#e4d5c3] bg-white">
@@ -4777,12 +4827,12 @@ export default function OpsDesk({
                         <th className="px-3 py-2 font-semibold">In stock</th>
                         <th className="px-3 py-2 font-semibold">Net to buy</th>
                         <th className="px-3 py-2 font-semibold">Trolley packs</th>
-                        <th className="px-3 py-2 font-semibold">Morrisons</th>
+                        <th className="px-3 py-2 font-semibold">Supplier link</th>
                         <th className="px-3 py-2 font-semibold">Added</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {shoppingList.map((item) => {
+                      {restockList.map((item) => {
                         const progressKey = trolleyProgressKey(item);
                         const added = trolleyAdded[progressKey] === true;
                         const status = stockStatus(item.inStock, item.required);
@@ -4790,6 +4840,7 @@ export default function OpsDesk({
                           <tr key={progressKey} className="border-b border-[#f0e6d8]" style={stockRowStyle(item.inStock, item.required)}>
                             <td className="px-3 py-3 font-medium">
                               {item.name}
+                              <span className="mt-1 block text-xs font-semibold">{item.supplier}</span>
                               <span className="mt-1 block text-xs font-semibold">{status}</span>
                             </td>
                             <td className="px-3 py-3 tabular-nums">
@@ -4822,18 +4873,14 @@ export default function OpsDesk({
                             </td>
                             <td className="px-3 py-3 text-lg font-semibold tabular-nums">{item.trolleyPacks}</td>
                             <td className="px-3 py-3">
-                              {item.trolleyPacks > 0 ? (
-                                <a
-                                  className="font-semibold text-[#7d3044] underline"
-                                  href={item.morrisonsUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  {isMorrisonsProductUrl(item.morrisonsUrl) ? "Open in Morrisons" : "Search Morrisons"}
-                                </a>
-                              ) : (
-                                <span className="text-[#5c5146]">In stock</span>
-                              )}
+                              <a
+                                className="font-semibold text-[#7d3044] underline"
+                                href={item.shoppingUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                {item.savedLink ? "Open supplier link" : "Search link"}
+                              </a>
                             </td>
                             <td className="px-3 py-3">
                               {item.trolleyPacks > 0 ? (
@@ -4853,10 +4900,10 @@ export default function OpsDesk({
                           </tr>
                         );
                       })}
-                      {shoppingList.length === 0 ? (
+                      {restockList.length === 0 ? (
                         <tr>
                           <td className="px-3 py-4 text-[#5c5146]" colSpan={7}>
-                            No Morrisons packs fall in this range.
+                            Nothing needs restocking in this range.
                           </td>
                         </tr>
                       ) : null}

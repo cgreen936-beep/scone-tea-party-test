@@ -1,6 +1,6 @@
 import { CUPS_DIRECT_SIZES, cupsPairEach, cupsPotEach, resolvedCupsBoxType } from "@/lib/cups-direct";
 import { RECIPE_MATRIX, type IngredientRequirement, type RecipeMatrixItem } from "@/lib/mock-data";
-import { resolveMorrisonsUrl, savedMorrisonsProductUrl } from "@/lib/morrisons-url";
+import { savedMorrisonsProductUrl } from "@/lib/morrisons-url";
 
 export type SupplyChannel = "morrisons" | "other";
 export type SupplyUnit = IngredientRequirement["unit"];
@@ -472,7 +472,7 @@ export function recipesToMatrix(recipes: EditableRecipe[], catalogue: CatalogueI
           unit: item.unit,
           packSize: item.packSize > 0 ? item.packSize : 1,
           packLabel: item.packLabel,
-          morrisonsUrl: item.channel === "morrisons" ? resolveMorrisonsUrl(item.morrisonsUrl, item.name) : "",
+          morrisonsUrl: item.morrisonsUrl.trim(),
         },
       ];
     }),
