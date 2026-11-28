@@ -92,7 +92,7 @@ export default function CupsDirectBoxes({
       </div>
       <h3 className="mt-6 text-base font-semibold">Cups Direct pots</h3>
       <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-        Four pot sizes. The price is the pot only, from the Cups Direct case price before VAT. A case is 1000 pots. Open the link to order that size. Lids are not included.
+        Four pot sizes. The price is the pot only. A case is 1000 pots. Open the link to order that size. Lids are not included.
       </p>
       <div className="mt-3 overflow-auto rounded-lg border border-[#eadfce]">
         <table className="min-w-full text-left text-sm">

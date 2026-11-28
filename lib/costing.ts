@@ -243,7 +243,7 @@ export const POT_SIZES = ["1", "2", "3", "4"] as const;
 
 export type PotSize = (typeof POT_SIZES)[number];
 
-/** Each pot price from the Cups Direct case, before VAT. No lid is added. */
+/** Each pot price. Sizes 1 and 2 are 3p. Sizes 3 and 4 are 4p. No lid is added. */
 export const POT_UNIT_COSTS: Record<PotSize, number> = {
   "1": cupsPotEach("1"),
   "2": cupsPotEach("2"),

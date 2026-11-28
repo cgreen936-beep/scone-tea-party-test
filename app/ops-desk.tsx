@@ -66,13 +66,13 @@ import { driverSuggestion, settleDayPeople } from "@/lib/day-labour";
 import { addExtraStaff, materializeExtraStaff, removeExtraStaff, setDriverOn, setExtraStaffOn, setSarahOpen, updateExtraStaff, useDayLabour } from "@/lib/day-labour-store";
 import ReceiptScanner, { captureReceipt } from "@/app/receipt-scanner";
 import { AssistantPanel, DashboardHome, GuardianPanel, MarketingPanel, MorrisonsWizard, SiteAdvicePanel, WixAnalyticsCard } from "@/app/staff-panels";
-import { addressKey, companyKey, detailsFromOrders, formatAddress, mergeDetails, splitDeliveryAddress } from "@/lib/client-places";
+import { addressKey, companyKey, detailsFromOrders, formatAddress, mergeDetails, splitDeliveryAddress, type ClientAddress } from "@/lib/client-places";
 import { companyLabel } from "@/lib/company-seeds";
 import { resolvedCupsBoxType } from "@/lib/cups-direct";
 import { isLocalMockBookingId } from "@/lib/mock-booking-reset";
 import { supplierNames, useSupplierItems } from "@/lib/supplier-store";
 import { syncBookingLines } from "./quick-booking";
-import { readClientPlaces, rememberClient, useClientPlaces } from "@/lib/client-places-store";
+import { readClientPlaces, rememberClient, saveCustomerProfile, useClientPlaces } from "@/lib/client-places-store";
 import { nextSavedMenuName, saveSavedMenu, useSavedMenus, type SavedMenuLine } from "@/lib/saved-menus";
 import { addIsoDays, londonTodayIso } from "@/lib/uk-date";
 import type { WixSnapshotCoverage } from "@/lib/load-wix-bookings";
@@ -995,6 +995,11 @@ export default function OpsDesk({
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   const [pendingInvoiceId, setPendingInvoiceId] = useState<string | null>(null);
   const [openClient, setOpenClient] = useState("");
+  const [customerEditorOpen, setCustomerEditorOpen] = useState(false);
+  const [customerMode, setCustomerMode] = useState<"edit" | "new">("edit");
+  const [customerDraft, setCustomerDraft] = useState({ companyName: "", contactName: "", email: "", phone: "" });
+  const [customerAddresses, setCustomerAddresses] = useState<Array<{ key: string; label: string; line: string; city: string; postcode: string }>>([]);
+  const [customerError, setCustomerError] = useState("");
   const [showCanceled, setShowCanceled] = useState(false);
   const [showOutsideDates, setShowOutsideDates] = useState(false);
   const [routeNotes, setRouteNotes] = useState<{ key: string; notes: Record<string, string> }>({ key: "", notes: {} });
@@ -1061,7 +1066,8 @@ export default function OpsDesk({
     form.fulfillment === "COLLECTION"
       ? "Collection (Knutton)"
       : [form.addressLine.trim(), form.city.trim(), form.postcode.trim().toUpperCase()].filter(Boolean).join(", ");
-  const clientRecord = mergeDetails(detailsFromOrders(form.companyName, orders), savedClients[companyKey(form.companyName)]);
+  const clientLookup = openClient || canonicalCompany(form.companyName) || form.companyName;
+  const clientRecord = mergeDetails(detailsFromOrders(clientLookup, orders), savedClients[companyKey(clientLookup)]);
   const selectedAddress = clientRecord.addresses.find((address) => address.line === form.addressLine.trim() && address.postcode.toUpperCase() === form.postcode.trim().toUpperCase());
 
   const draftOrder = useMemo<UnifiedOrder>(
@@ -1525,13 +1531,24 @@ export default function OpsDesk({
     setOpenMenu(null);
   }
 
+  function clientFacingName(companyName: string): string {
+    const savedName = savedClients[companyKey(companyName)]?.companyName?.trim();
+    return savedName || companyLabel(companyName);
+  }
+
   function canonicalCompany(value: string): string {
     const key = companyKey(value);
     if (!key) return "";
     const account = accounts.find((entry) => companyKey(entry.companyName) === key);
     if (account) return account.companyName;
+    const byDisplay = accounts.find((entry) => companyKey(savedClients[companyKey(entry.companyName)]?.companyName ?? "") === key);
+    if (byDisplay) return byDisplay.companyName;
     const order = orders.find((entry) => companyKey(entry.companyName ?? "") === key);
     return order?.companyName ?? "";
+  }
+
+  function stableCompany(value: string): string {
+    return openClient || canonicalCompany(value) || value.trim();
   }
 
   function applyClientDetails(name: string, mode: "replace" | "empty") {
@@ -1543,7 +1560,7 @@ export default function OpsDesk({
       const address = details.addresses[0];
       return {
         ...current,
-        companyName: companyLabel(canonical),
+        companyName: details.companyName?.trim() || companyLabel(canonical),
         contactName: replace || !current.contactName.trim() ? details.contactName || account?.contactName || current.contactName : current.contactName,
         contactEmail: replace || !current.contactEmail.trim() ? details.email || account?.email || current.contactEmail : current.contactEmail,
         contactPhone: replace || !current.contactPhone.trim() ? details.phone || current.contactPhone : current.contactPhone,
@@ -1559,7 +1576,7 @@ export default function OpsDesk({
 
   function persistCompanyDetails(patch: Partial<CorporateForm> = {}) {
     const current = { ...form, ...patch };
-    const company = current.companyName.trim();
+    const company = stableCompany(current.companyName);
     if (!company) return;
     rememberClient(company, {
       contactName: current.contactName,
@@ -1571,7 +1588,7 @@ export default function OpsDesk({
   }
 
   function saveAddedAddress() {
-    const company = form.companyName.trim();
+    const company = stableCompany(form.companyName);
     if (!company) {
       setFormError("Enter the company name before saving a delivery address.");
       return;
@@ -1795,6 +1812,123 @@ export default function OpsDesk({
     window.setTimeout(() => document.getElementById("client-file")?.scrollIntoView({ block: "start" }), 50);
   }
 
+  function blankAddressRow(): { key: string; label: string; line: string; city: string; postcode: string } {
+    return { key: `addr-${Date.now().toString(36)}-${customerAddresses.length}`, label: "", line: "", city: "", postcode: "" };
+  }
+
+  function openCustomerEditor(mode: "edit" | "new") {
+    setCustomerError("");
+    const editMode = mode === "edit" && Boolean(openClient);
+    setCustomerMode(editMode ? "edit" : "new");
+    if (!editMode) {
+      setCustomerDraft({ companyName: "", contactName: "", email: "", phone: "" });
+      setCustomerAddresses([{ key: "addr-new", label: "", line: "", city: "", postcode: "" }]);
+      setCustomerEditorOpen(true);
+      return;
+    }
+    const details = mergeDetails(detailsFromOrders(openClient, orders), readClientPlaces()[companyKey(openClient)]);
+    setCustomerDraft({
+      companyName: clientFacingName(openClient),
+      contactName: details.contactName,
+      email: details.email,
+      phone: details.phone,
+    });
+    const rows = details.addresses.map((address, index) => ({
+      key: `addr-${index}-${address.postcode}`,
+      label: address.label ?? "",
+      line: address.line,
+      city: address.city ?? "",
+      postcode: address.postcode,
+    }));
+    setCustomerAddresses(rows.length > 0 ? rows : [{ key: "addr-edit", label: "", line: "", city: "", postcode: "" }]);
+    setCustomerEditorOpen(true);
+  }
+
+  function saveCustomerEditor() {
+    const companyName = customerDraft.companyName.trim();
+    const contactName = customerDraft.contactName.trim();
+    const email = customerDraft.email.trim();
+    const phone = customerDraft.phone.trim();
+    if (!companyName) {
+      setCustomerError("Enter the company name.");
+      return;
+    }
+    if (!contactName) {
+      setCustomerError("Enter a contact name.");
+      return;
+    }
+    if (!email.includes("@") || !email.includes(".")) {
+      setCustomerError("Enter an accounts payable email.");
+      return;
+    }
+    if (!phone) {
+      setCustomerError("Enter a contact phone.");
+      return;
+    }
+    const addresses: ClientAddress[] = [];
+    for (const row of customerAddresses) {
+      const line = row.line.trim();
+      const city = row.city.trim();
+      const postcode = row.postcode.trim().toUpperCase();
+      const label = row.label.trim();
+      if (!line && !city && !postcode && !label) continue;
+      if (!line || !postcode) {
+        setCustomerError("Each delivery address needs a street and a postcode.");
+        return;
+      }
+      addresses.push({ line, city, postcode, country: "GB", label: label || undefined });
+    }
+    if (addresses.length === 0) {
+      setCustomerError("Enter at least one delivery address with a postcode.");
+      return;
+    }
+    const places = readClientPlaces();
+    const nameTaken = (stable: string) => accounts.some((account) => {
+      if (companyKey(account.companyName) === companyKey(stable)) return false;
+      const savedName = places[companyKey(account.companyName)]?.companyName?.trim() || companyLabel(account.companyName);
+      return companyKey(account.companyName) === companyKey(companyName) || savedName.toLowerCase() === companyName.toLowerCase();
+    });
+    if (customerMode === "new") {
+      if (nameTaken("")) {
+        setCustomerError("That company is already on this browser.");
+        return;
+      }
+      const result = registerLocalCompany({
+        companyName,
+        contactName,
+        email,
+        area: addresses[0]?.city ?? "",
+        postcode: addresses[0]?.postcode ?? "",
+        username: "",
+        password: "",
+      });
+      if (!result.account) {
+        setCustomerError(result.error);
+        return;
+      }
+      saveCustomerProfile(result.account.companyName, { companyName, contactName, email, phone, addresses });
+      setOpenClient(result.account.companyName);
+      applyClientDetails(result.account.companyName, "replace");
+      setCustomerEditorOpen(false);
+      setCustomerError("");
+      setNotice(`Saved ${companyName}. It is selected for the next order. Nothing was sent to Wix.`);
+      return;
+    }
+    if (!openClient) {
+      setCustomerError("Choose a client before saving edits.");
+      return;
+    }
+    if (nameTaken(openClient)) {
+      setCustomerError("That company is already on this browser.");
+      return;
+    }
+    saveCustomerProfile(openClient, { companyName, contactName, email, phone, addresses });
+    applyClientDetails(openClient, "replace");
+    setCustomerEditorOpen(false);
+    setCustomerError("");
+    setNotice(`Saved ${companyName}. The order form and delivery addresses are using these details. Nothing was sent to Wix.`);
+  }
+
   async function takeReceiptPhoto(file: File) {
     setReceiptNote("Reading the receipt.");
     openBackend("receipts");
@@ -1986,7 +2120,7 @@ export default function OpsDesk({
       void syncBookingLines(linkedBookingId, lineNote);
       setLinkedBookingId("");
     }
-    rememberClient(result.order.companyName ?? form.companyName, {
+    rememberClient(stableCompany(result.order.companyName ?? form.companyName), {
       contactName: form.contactName,
       email: form.contactEmail,
       phone: form.contactPhone,
@@ -2357,31 +2491,105 @@ export default function OpsDesk({
                     <p className="mt-1 text-sm leading-6 text-[#5c5146]">
                       Choose a saved company to raise an order or inspect the invoice terms stored for that client.
                     </p>
-                    <label className="mt-3 block max-w-md text-sm">
-                      Client
-                      <select
-                        className={`${controlClass} mt-1`}
-                        value={openClient}
-                        onChange={(event) => {
-                          const name = event.target.value;
-                          if (!name) {
-                            setOpenClient("");
-                            return;
-                          }
-                          inspectClient(name);
-                        }}
-                      >
-                        <option value="">Choose a client</option>
-                        {accounts.map((account) => (
-                          <option key={account.companyName} value={account.companyName}>{companyLabel(account.companyName)}</option>
-                        ))}
-                      </select>
-                    </label>
+                    <div className="mt-3 flex flex-wrap items-end gap-2">
+                      <label className="block min-w-64 flex-1 text-sm">
+                        Client
+                        <select
+                          className={`${controlClass} mt-1`}
+                          value={openClient}
+                          onChange={(event) => {
+                            const name = event.target.value;
+                            if (!name) {
+                              setOpenClient("");
+                              return;
+                            }
+                            inspectClient(name);
+                          }}
+                        >
+                          <option value="">Choose a client</option>
+                          {accounts.map((account) => (
+                            <option key={account.companyName} value={account.companyName}>{clientFacingName(account.companyName)}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <button type="button" className={secondaryClass} onClick={() => openCustomerEditor(openClient ? "edit" : "new")}>
+                        Add / edit customer
+                      </button>
+                    </div>
+                    {customerEditorOpen ? (
+                      <div className="mt-4 rounded-lg border border-[#e4d5c3] bg-[#fffaf3] p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="text-base font-semibold">{customerMode === "new" ? "New customer" : "Edit customer"}</h4>
+                          <button
+                            type="button"
+                            className="text-sm font-semibold text-[#7d3044] underline"
+                            onClick={() => openCustomerEditor(customerMode === "new" ? "edit" : "new")}
+                          >
+                            {customerMode === "new" ? "Edit selected customer" : "Create a new customer"}
+                          </button>
+                        </div>
+                        <p className="mt-1 text-sm leading-6 text-[#5c5146]">
+                          Saves in this browser straight away. The selected customer fills the order form, the delivery address list, and the invoice.
+                        </p>
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                          <Field label="Company name">
+                            <input className={controlClass} value={customerDraft.companyName} onChange={(event) => setCustomerDraft((current) => ({ ...current, companyName: event.target.value }))} />
+                          </Field>
+                          <Field label="Contact name">
+                            <input className={controlClass} value={customerDraft.contactName} onChange={(event) => setCustomerDraft((current) => ({ ...current, contactName: event.target.value }))} />
+                          </Field>
+                          <Field label="Accounts payable email">
+                            <input className={controlClass} type="email" value={customerDraft.email} onChange={(event) => setCustomerDraft((current) => ({ ...current, email: event.target.value }))} />
+                          </Field>
+                          <Field label="Contact phone">
+                            <input className={controlClass} type="tel" value={customerDraft.phone} onChange={(event) => setCustomerDraft((current) => ({ ...current, phone: event.target.value }))} />
+                          </Field>
+                        </div>
+                        <div className="mt-4 space-y-3">
+                          <h5 className="text-sm font-semibold">{customerMode === "new" ? "Initial delivery address" : "Saved delivery addresses"}</h5>
+                          {customerAddresses.map((row) => (
+                            <div key={row.key} className="grid gap-2 rounded-md border border-[#eadfce] bg-white p-3 sm:grid-cols-2">
+                              <Field label="Short label">
+                                <input className={controlClass} value={row.label} placeholder="IC5" onChange={(event) => setCustomerAddresses((current) => current.map((entry) => entry.key === row.key ? { ...entry, label: event.target.value } : entry))} />
+                              </Field>
+                              <Field label="Postcode">
+                                <input className={controlClass} value={row.postcode} onChange={(event) => setCustomerAddresses((current) => current.map((entry) => entry.key === row.key ? { ...entry, postcode: event.target.value } : entry))} />
+                              </Field>
+                              <Field label="Street">
+                                <input className={controlClass} value={row.line} onChange={(event) => setCustomerAddresses((current) => current.map((entry) => entry.key === row.key ? { ...entry, line: event.target.value } : entry))} />
+                              </Field>
+                              <Field label="Town">
+                                <input className={controlClass} value={row.city} onChange={(event) => setCustomerAddresses((current) => current.map((entry) => entry.key === row.key ? { ...entry, city: event.target.value } : entry))} />
+                              </Field>
+                              {customerAddresses.length > 1 ? (
+                                <button type="button" className="text-sm font-semibold text-[#7d3044] underline sm:col-span-2" onClick={() => setCustomerAddresses((current) => current.filter((entry) => entry.key !== row.key))}>
+                                  Remove address
+                                </button>
+                              ) : null}
+                            </div>
+                          ))}
+                          <button type="button" className="text-sm font-semibold text-[#7d3044] underline" onClick={() => setCustomerAddresses((current) => [...current, blankAddressRow()])}>
+                            Add delivery address
+                          </button>
+                        </div>
+                        {customerError ? (
+                          <p role="alert" className="mt-3 rounded-md border border-[#e7b4ae] bg-[#fff1ef] px-3 py-2 text-sm text-[#8a2b2b]">{customerError}</p>
+                        ) : null}
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          <button type="button" className={primaryClass} onClick={saveCustomerEditor}>
+                            {customerMode === "new" ? "Save customer" : "Save changes"}
+                          </button>
+                          <button type="button" className={secondaryClass} onClick={() => { setCustomerEditorOpen(false); setCustomerError(""); }}>
+                            Close
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
                     {openClient ? (
                       <p className="mt-3 text-sm leading-6 text-[#5c5146]">
                         {(() => {
                           const account = accounts.find((entry) => companyKey(entry.companyName) === companyKey(openClient));
-                          const label = companyLabel(account?.companyName || openClient);
+                          const label = clientFacingName(account?.companyName || openClient);
                           if (!account) return `${label}. Saved contact details and delivery addresses fill the order form.`;
                           const saved = savedClients[companyKey(account.companyName)];
                           const contact = saved?.contactName || account.contactName;
@@ -2870,6 +3078,10 @@ export default function OpsDesk({
                         onChange={(event) => {
                           const value = event.target.value;
                           const known = canonicalCompany(value);
+                          if (openClient && known && companyKey(known) === companyKey(openClient)) {
+                            updateForm("companyName", value);
+                            return;
+                          }
                           if (known && companyKey(known) !== companyKey(form.companyName)) applyClientDetails(known, "replace");
                           else if (known) applyClientDetails(known, "empty");
                           else updateForm("companyName", value);
@@ -3195,7 +3407,7 @@ export default function OpsDesk({
                     >
                       {accounts.map((account) => (
                         <option key={account.companyName} value={account.companyName}>
-                          {companyLabel(account.companyName)}
+                          {clientFacingName(account.companyName)}
                         </option>
                       ))}
                     </select>

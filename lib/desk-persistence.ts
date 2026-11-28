@@ -59,6 +59,27 @@ let cached: DeskEdits = EMPTY;
 let cachedRaw: string | null = null;
 const listeners = new Set<() => void>();
 
+const LEGACY_POT_EACH = 0.02;
+const MIGRATED_POT_COSTS: Record<string, number> = {
+  "pot:1": 0.03,
+  "pot:2": 0.03,
+  "pot:3": 0.04,
+  "pot:4": 0.04,
+  "pot:small": 0.03,
+};
+
+function migratePotCosts(costs: Record<string, number>): { costs: Record<string, number>; changed: boolean } {
+  let changed = false;
+  const next = { ...costs };
+  for (const [id, price] of Object.entries(MIGRATED_POT_COSTS)) {
+    const current = next[id];
+    if (typeof current !== "number" || Math.abs(current - LEGACY_POT_EACH) > 0.000001) continue;
+    next[id] = price;
+    changed = true;
+  }
+  return { costs: changed ? next : costs, changed };
+}
+
 function numberRecord(value: unknown): Record<string, number> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const next: Record<string, number> = {};
@@ -113,14 +134,28 @@ function readStored(): DeskEdits {
       return cached;
     }
     const row = parsed as Record<string, unknown>;
+    const catalogueCosts = numberRecord(row.catalogueCosts);
+    const migrated = migratePotCosts(catalogueCosts);
     cached = {
       stock: numberRecord(row.stock),
-      catalogueCosts: numberRecord(row.catalogueCosts),
+      catalogueCosts: migrated.costs,
       recipes: recipeList(row.recipes),
       completed: completedRecord(row.completed),
       stockSettled: flagRecord(row.stockSettled, (key) => key.trim().length > 0),
       settledDate: flagRecord(row.settledDate, (key) => /^\d{4}-\d{2}-\d{2}$/.test(key)),
     };
+    if (migrated.changed) {
+      cachedRaw = JSON.stringify(cached);
+      queueMicrotask(() => {
+        try {
+          const rawToStore = JSON.stringify(cached);
+          cachedRaw = rawToStore;
+          window.localStorage.setItem(STORAGE_KEY, rawToStore);
+        } catch {
+          /* The migrated prices stay in memory for this tab. Stock counts are unchanged. */
+        }
+      });
+    }
     return cached;
   } catch {
     cached = EMPTY;

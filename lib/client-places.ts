@@ -11,6 +11,8 @@ export interface ClientAddress {
 }
 
 export interface ClientRecord {
+  /** Name shown on the order form and invoices when Sarah has edited the company. */
+  companyName?: string;
   contactName: string;
   firstName?: string;
   lastName?: string;
@@ -18,6 +20,8 @@ export interface ClientRecord {
   phone: string;
   poReference: string;
   dietaryNotes: string;
+  /** When true, saved contact details and addresses stay as Sarah left them. */
+  profileEdited?: boolean;
   addresses: ClientAddress[];
 }
 
@@ -119,6 +123,7 @@ export function detailsFromOrders(companyName: string, orders: ClientOrderSource
 
 export function mergeDetails(fromOrders: ClientRecord, saved?: ClientRecord): ClientRecord {
   if (!saved) return fromOrders;
+  if (saved.profileEdited) return migrateClientRecord(saved);
   const addresses: ClientAddress[] = [];
   const seen = new Set<string>();
   for (const address of [...saved.addresses, ...fromOrders.addresses]) {

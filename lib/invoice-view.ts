@@ -72,7 +72,9 @@ export function orderToInvoice(order: UnifiedOrder, menuPrices: Map<string, numb
     const description = [line.name, line.variant].filter(Boolean).join(", ");
     return { description: description || "Catering", quantity: line.quantity, price };
   });
-  const billLines = [order.companyName, order.contactName, order.deliveryAddress].map((line) => line?.trim() ?? "").filter(Boolean);
+  const billLines = [order.companyName, order.contactName, order.contactEmail, order.contactPhone, order.deliveryAddress]
+    .map((line) => line?.trim() ?? "")
+    .filter(Boolean);
   return {
     id: `INV-${order.id}`,
     companyName: order.companyName?.trim() || order.contactName,

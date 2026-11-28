@@ -113,10 +113,17 @@ export function cupsPot(size: string): CupsDirectPot | undefined {
   return CUPS_DIRECT_POTS.find((pot) => pot.size === size);
 }
 
-/** Pot each price only. The case price is divided by the pot count and floored to the penny. */
+/** Pot each price only. Sizes 1 and 2 are 3p. Sizes 3 and 4 are 4p. Lids are not included. */
+const POT_EACH: Record<CupsDirectSize, number> = {
+  "1": 0.03,
+  "2": 0.03,
+  "3": 0.04,
+  "4": 0.04,
+};
+
 export function cupsPotEach(size: string): number {
-  const pot = cupsPot(size);
-  return pot ? shopEach(pot.casePrice, pot.caseCount) : 0;
+  if (size === "1" || size === "2" || size === "3" || size === "4") return POT_EACH[size];
+  return 0;
 }
 
 export function resolvedCupsBoxType(boxType: string): string {

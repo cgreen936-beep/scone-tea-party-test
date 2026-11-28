@@ -74,6 +74,7 @@ function samePlace(left: ClientAddress, right: ClientAddress): boolean {
 }
 
 function mergeSeed(seed: CompanySeed, saved?: ClientRecord): ClientRecord {
+  if (saved?.profileEdited) return migrateClientRecord(saved);
   const addresses = (saved?.addresses ?? []).map((address) => {
     if (address.label?.trim()) return address;
     const match = seed.addresses.find((candidate) => samePlace(candidate, address));

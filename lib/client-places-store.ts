@@ -45,7 +45,9 @@ function read(): Record<string, ClientRecord> {
         if (!line) return [];
         return [{ line, postcode, city, country: "GB" as const, label: label || undefined }];
       }).slice(0, 12) : [];
+      const companyName = clean(row.companyName, 80);
       next[companyKey(key)] = migrateClientRecord({
+        companyName: companyName || undefined,
         contactName: clean(row.contactName, 80),
         firstName: clean(row.firstName, 40),
         lastName: clean(row.lastName, 40),
@@ -53,6 +55,7 @@ function read(): Record<string, ClientRecord> {
         phone: clean(row.phone, 40),
         poReference: clean(row.poReference, 40),
         dietaryNotes: clean(row.dietaryNotes, 240),
+        profileEdited: row.profileEdited === true || undefined,
         addresses,
       });
     }
@@ -126,6 +129,7 @@ export function rememberClient(companyName: string, input: {
   }
   const next = { ...current };
   next[key] = migrateClientRecord({
+    companyName: previous?.companyName,
     contactName: clean(input.contactName, 80),
     firstName: names.firstName,
     lastName: names.lastName,
@@ -133,11 +137,60 @@ export function rememberClient(companyName: string, input: {
     phone: clean(input.phone, 40),
     poReference: clean(input.poReference, 40),
     dietaryNotes: clean(input.dietaryNotes, 240),
+    profileEdited: previous?.profileEdited,
     addresses: addresses.slice(0, 12),
   });
   const keys = Object.keys(next);
   if (keys.length > 40) {
     for (const extra of keys.slice(0, keys.length - 40)) delete next[extra];
   }
+  publish(next);
+}
+
+/** Replaces the saved company name, contact, and delivery addresses for one client. */
+export function saveCustomerProfile(companyName: string, input: {
+  companyName: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  addresses: ClientAddress[];
+}) {
+  const key = companyKey(companyName);
+  if (!key) return;
+  const current = read();
+  const previous = current[key];
+  const names = splitPersonName(input.contactName);
+  const addresses: ClientAddress[] = [];
+  const seen = new Set<string>();
+  for (const address of input.addresses) {
+    const line = clean(address.line, 200);
+    const postcode = clean(address.postcode, 8).toUpperCase();
+    if (!line || !postcode) continue;
+    const nextAddress: ClientAddress = {
+      line,
+      postcode,
+      city: clean(address.city, 80),
+      country: "GB",
+      label: clean(address.label, 40) || undefined,
+    };
+    const id = addressKey(nextAddress);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    addresses.push(nextAddress);
+  }
+  const displayName = clean(input.companyName, 80);
+  const next = { ...current };
+  next[key] = migrateClientRecord({
+    companyName: displayName || undefined,
+    contactName: clean(input.contactName, 80),
+    firstName: names.firstName,
+    lastName: names.lastName,
+    email: clean(input.email, 80),
+    phone: clean(input.phone, 40),
+    poReference: previous?.poReference ?? "",
+    dietaryNotes: previous?.dietaryNotes ?? "",
+    profileEdited: true,
+    addresses: addresses.slice(0, 12),
+  });
   publish(next);
 }
