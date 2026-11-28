@@ -78,9 +78,15 @@ import { addIsoDays, londonTodayIso } from "@/lib/uk-date";
 import type { WixSnapshotCoverage } from "@/lib/load-wix-bookings";
 import type { WixMenuCatalog } from "@/lib/wix-menu-sync";
 import {
+  defaultModifierMap,
   INITIAL_ORDERS,
+  joinModifierChoice,
   MENU_SECTIONS,
   MOCK_CATALOG,
+  modifierChoiceError,
+  modifierChoiceLabel,
+  modifierChoiceLimit,
+  splitModifierChoice,
   type DietaryTag,
   type MenuItem,
   type RecipeMatrixItem,
@@ -450,11 +456,7 @@ function windowStart(value: string): number {
 }
 
 function defaultModifiers(item: MenuItem): Record<string, string> {
-  const modifiers: Record<string, string> = {};
-  for (const group of item.modifierGroups ?? []) {
-    if (group.options[0]) modifiers[group.name] = group.options[0];
-  }
-  return modifiers;
+  return defaultModifierMap(item.modifierGroups);
 }
 
 function startingPrice(item: MenuItem): number {
@@ -477,11 +479,7 @@ function builtInImage(id: string): string | undefined {
 }
 
 function modifierText(modifiers: Record<string, string> | undefined): string {
-  const text = Object.entries(modifiers ?? {})
-    .sort(([a], [b]) => a.localeCompare(b, "en-GB"))
-    .map(([name, value]) => `${name}: ${value}`)
-    .join("; ");
-  return text || "None";
+  return modifierChoiceLabel(modifiers) || "None";
 }
 
 function aggregatePrep(orders: UnifiedOrder[]): PrepRow[] {
@@ -925,6 +923,7 @@ export default function OpsDesk({
   const [sectionFilter, setSectionFilter] = useState("All");
   const [menuQuery, setMenuQuery] = useState("");
   const [modalItem, setModalItem] = useState<MenuItem | null>(null);
+  const [modalError, setModalError] = useState("");
   const [modalDraft, setModalDraft] = useState<ModalDraft>({
     variant: "",
     modifiers: {},
@@ -2005,20 +2004,41 @@ export default function OpsDesk({
     setForm((current) => ({ ...current, [key]: value }));
   }
 
-  function openItem(item: MenuItem) {
+  function openItem(item: MenuItem, quantity = 1) {
     setModalItem(item);
+    setModalError("");
     setModalDraft({
       variant: item.priceVariants[0]?.option ?? "",
       modifiers: defaultModifiers(item),
-      quantity: 1,
+      quantity: Math.min(99, Math.max(1, Math.floor(quantity) || 1)),
       note: "",
     });
   }
 
+  function toggleModifier(groupName: string, option: string, max: number) {
+    setModalDraft((current) => {
+      const selected = splitModifierChoice(current.modifiers[groupName]);
+      const next = selected.includes(option)
+        ? selected.filter((entry) => entry !== option)
+        : selected.length >= max
+          ? selected
+          : [...selected, option];
+      return { ...current, modifiers: { ...current.modifiers, [groupName]: joinModifierChoice(next) } };
+    });
+    setModalError("");
+  }
+
   function addModalItem() {
     if (!modalItem || !modalVariant) return;
+    const choiceProblem = modifierChoiceError(modalItem.modifierGroups, modalDraft.modifiers);
+    if (choiceProblem) {
+      setModalError(choiceProblem);
+      return;
+    }
     const quantity = Math.min(99, Math.max(1, Math.floor(modalDraft.quantity) || 1));
-    const modifiers = { ...modalDraft.modifiers };
+    const modifiers = Object.fromEntries(
+      Object.entries(modalDraft.modifiers).filter(([, value]) => value.trim()),
+    );
     const note = modalDraft.note.trim();
     setLines((current) => {
       const match = current.findIndex(
@@ -2049,6 +2069,7 @@ export default function OpsDesk({
       ];
     });
     setModalItem(null);
+    setModalError("");
     setFormError("");
   }
 
@@ -2851,7 +2872,7 @@ export default function OpsDesk({
                               onClick={() => {
                                 const field = document.getElementById(`qty-${item.id}`);
                                 const quantity = field instanceof HTMLInputElement ? Number(field.value) : 1;
-                                if (needsCustomize(item)) openItem(item);
+                                if (needsCustomize(item)) openItem(item, quantity);
                                 else addPlainItem(item, quantity);
                               }}
                             >
@@ -3211,7 +3232,7 @@ export default function OpsDesk({
                     </button>
                   </div>
 
-                  {modalItem.priceVariants.length > 0 ? (
+                  {modalItem.priceVariants.length > 1 ? (
                     <fieldset className="mt-4">
                       <legend className="text-sm font-semibold">Size / price</legend>
                       <div className="mt-2 space-y-2">
@@ -3236,32 +3257,67 @@ export default function OpsDesk({
                     </fieldset>
                   ) : null}
 
-                  {(modalItem.modifierGroups ?? []).map((group) => (
-                    <fieldset key={group.name} className="mt-4">
-                      <legend className="text-sm font-semibold">{group.name}</legend>
-                      <div className="mt-2 space-y-2">
-                        {group.options.map((option) => (
-                          <label
-                            key={option}
-                            className="flex cursor-pointer items-center gap-2 rounded-md border border-[#e4d5c3] bg-white px-3 py-2 text-sm"
-                          >
-                            <input
-                              type="radio"
-                              name={group.name}
-                              checked={(modalDraft.modifiers[group.name] ?? group.options[0]) === option}
-                              onChange={() =>
-                                setModalDraft((current) => ({
-                                  ...current,
-                                  modifiers: { ...current.modifiers, [group.name]: option },
-                                }))
-                              }
-                            />
-                            {option}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  ))}
+                  {(modalItem.modifierGroups ?? []).map((group) => {
+                    const { min, max } = modifierChoiceLimit(group);
+                    const selected = splitModifierChoice(modalDraft.modifiers[group.name]);
+                    const span = min === 0 && max === 1 ? "up to 1" : min === max ? `${min}` : `${min} to ${max}`;
+                    const single = max <= 1;
+                    return (
+                      <fieldset key={group.name} className="mt-4">
+                        <legend className="text-sm font-semibold">{group.name}</legend>
+                        <p className="mt-1 text-xs text-[#5c5146]">{`Choose ${span}.`}</p>
+                        <div className="mt-2 space-y-2">
+                          {single && min === 0 ? (
+                            <label className="flex cursor-pointer items-center gap-2 rounded-md border border-[#e4d5c3] bg-white px-3 py-2 text-sm">
+                              <input
+                                type="radio"
+                                name={group.name}
+                                checked={selected.length === 0}
+                                onChange={() => {
+                                  setModalDraft((current) => ({
+                                    ...current,
+                                    modifiers: { ...current.modifiers, [group.name]: "" },
+                                  }));
+                                  setModalError("");
+                                }}
+                              />
+                              None
+                            </label>
+                          ) : null}
+                          {group.options.map((option) => (
+                            <label
+                              key={option}
+                              className="flex cursor-pointer items-center gap-2 rounded-md border border-[#e4d5c3] bg-white px-3 py-2 text-sm"
+                            >
+                              <input
+                                type={single ? "radio" : "checkbox"}
+                                name={group.name}
+                                checked={selected.includes(option)}
+                                onChange={() => {
+                                  if (single) {
+                                    setModalDraft((current) => ({
+                                      ...current,
+                                      modifiers: { ...current.modifiers, [group.name]: option },
+                                    }));
+                                    setModalError("");
+                                    return;
+                                  }
+                                  toggleModifier(group.name, option, max);
+                                }}
+                              />
+                              {option}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    );
+                  })}
+
+                  {modalError ? (
+                    <p role="alert" className="mt-4 rounded-md border border-[#e7b4ae] bg-[#fff1ef] px-3 py-2 text-sm text-[#8a2b2b]">
+                      {modalError}
+                    </p>
+                  ) : null}
 
                   <label className="mt-4 block text-sm">
                     <span className="mb-1 block font-semibold">Special instructions / allergy note</span>

@@ -1,5 +1,5 @@
 import { companyKey } from "@/lib/client-places";
-import { MOCK_CATALOG, type MenuItem, type PriceVariant } from "@/lib/mock-data";
+import { defaultModifierMap, MOCK_CATALOG, type MenuItem, type PriceVariant } from "@/lib/mock-data";
 
 export const CORPORATE_COMPANIES = ["Biocomposits", "Leoni", "Codeweavers"] as const;
 
@@ -638,12 +638,7 @@ function lowestVariant(item: MenuItem): PriceVariant {
 }
 
 function defaultModifiers(item: MenuItem): Record<string, string> | undefined {
-  if (!item.modifierGroups?.length) return undefined;
-  const modifiers: Record<string, string> = {};
-  for (const group of item.modifierGroups) {
-    const option = group.options[0];
-    if (option) modifiers[group.name] = option;
-  }
+  const modifiers = defaultModifierMap(item.modifierGroups);
   return Object.keys(modifiers).length > 0 ? modifiers : undefined;
 }
 

@@ -19,6 +19,13 @@ const PLACEHOLDERS = new Set(["", "PASTE_YOUR_WIX_API_KEY_HERE", "PASTE_YOUR_WIX
 const PAGE_LIMIT = 100;
 const MAX_PAGES = 20;
 
+export interface WixMenuChoiceGroup {
+  name: string;
+  minSelections?: number;
+  maxSelections?: number;
+  options: string[];
+}
+
 export interface WixMenuCatalogItem {
   id: string;
   name: string;
@@ -28,6 +35,9 @@ export interface WixMenuCatalogItem {
   currency: string;
   visible: boolean;
   duplicateIds: string[];
+  description?: string;
+  priceVariants?: Array<{ option: string; price: number }>;
+  modifierGroups?: WixMenuChoiceGroup[];
 }
 
 export interface WixMenuCatalog {

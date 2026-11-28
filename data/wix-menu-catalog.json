@@ -1,8 +1,8 @@
 {
   "siteId": "f60551ee-19a7-4963-973d-519aaeeac55e",
   "storeUrl": "https://www.sconeteaparty.co.uk/",
-  "syncedAt": null,
-  "source": "local-seed",
+  "syncedAt": "2026-11-28T19:00:17.405Z",
+  "source": "wix-live-readonly",
   "menus": [
     "Classic Menu",
     "Christmas Menu",
@@ -10,52 +10,88 @@
   ],
   "items": [
     {
-      "id": "snapshot:bbq-chicken-drumsticks",
-      "name": "BBQ Chicken Drumsticks",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 16,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "7423d8e8-7a70-4f73-b586-9cd3bcff3b76",
-      "name": "Biscoff Traybake Cake",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Cakes"
-      ],
-      "price": 15,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
       "id": "snapshot:bread-bun-sandwich-platter",
       "name": "Bread Bun Sandwich Platter",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
         "Sandwich Platters"
       ],
-      "price": 16,
+      "price": 27,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "8163aa06-c2c5-4aeb-b8d1-24113d7eff0b"
+      ],
+      "description": "A selection of bread bun sandwiches made with white and seeded buns. Choose from the list of fillings below. 20 pieces (10 whole buns) **Allergen Warning - contains gluten, milk, egg, soya, mustard, nuts, peanuts, sulphites, crustaceans , fish.",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 27
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Bun Fillings",
+          "minSelections": 1,
+          "maxSelections": 5,
+          "options": [
+            "Beef, Horseradish and Rocket",
+            "Ham, Tomato and Mustard",
+            "Prawn Cocktail and Watercress",
+            "Coronation Chicken and Mango Chutney",
+            "Cheese Salad Mix",
+            "Egg Mayonnaise and Cress"
+          ]
+        }
+      ]
     },
     {
       "id": "snapshot:brioche-baguette-sandwich-platter",
       "name": "Brioche Baguette Sandwich Platter",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Sandwich Platters"
+      ],
+      "price": 22,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "58d96ff0-adaf-466c-9ab0-21901db1ff18"
+      ],
+      "description": "Soft, brioche baguette with up to four fillings of your choice from the list below and cut into twelve pieces. Other fillings are available on request. Allergy Warning **Contains - Gluten, Milk, Egg** **May contain - crustaceans, soya, nuts, peanuts, sulphites, sesame, mustard...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 22
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Brioche Sandwich Fillings",
+          "minSelections": 1,
+          "maxSelections": 4,
+          "options": [
+            "Wensleydale, Cranberry and Rocket",
+            "Prawn Cocktail with Watercress",
+            "Coronation Chicken",
+            "Egg Mayo and Cress",
+            "Deli Meats with Wholegrain Mustard",
+            "Ham Salad",
+            "Cheese Salad Mix",
+            "Bacon Tomato Avocado"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:brunch-bagel-sandwich-box",
+      "name": "Brunch Bagel Sandwich Box",
+      "menus": [
+        "Christmas Menu 2026"
       ],
       "sections": [
         "Sandwich Platters"
@@ -63,69 +99,40 @@
       "price": 18,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "32c8dac7-e9d4-4338-bd72-3dd0b2c5223a"
+      ],
+      "description": "Our bagel boxes come with a choice of four fillings, BLT, sweet chilli avocado, brie and ham and smoked salmon with cream cheese. Small box - 16 pieces Large box - 32 pieces Other fillings can be made available upon request **May contain - GLUTEN, MILK, EGG, MUSTARD, SOYA, NUT...",
+      "priceVariants": [
+        {
+          "option": "Small Bagel Box",
+          "price": 18
+        },
+        {
+          "option": "Large Bagel Box",
+          "price": 27
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Bagel Fillings",
+          "minSelections": 1,
+          "maxSelections": 4,
+          "options": [
+            "BLT",
+            "Brie and Ham",
+            "Sweet Chilli Avocado",
+            "Smoked Salmon Cream Cheese",
+            "Turkey, Cranberry and Watercress"
+          ]
+        }
+      ]
     },
     {
-      "id": "snapshot:brunch-bagel-sandwich-box",
-      "name": "Brunch Bagel Sandwich Box",
+      "id": "d13672f8-50d1-4c7a-9709-601354f28010",
+      "name": "Small Classic Sandwich Platter",
       "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Sandwich Platters"
-      ],
-      "price": 16,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:cheese-and-onion-rolls",
-      "name": "Cheese and Onion Rolls",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 12,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:cheese-and-tomato-pastry-pinwheels",
-      "name": "Cheese and Tomato Pastry Pinwheels",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 12,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:cheesy-garlic-pinwheels",
-      "name": "Cheesy Garlic Pinwheels",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 12,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:childrens-sandwich-platter",
-      "name": "Children's Sandwich Platter",
-      "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
         "Sandwich Platters"
@@ -133,142 +140,386 @@
       "price": 10,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "e04da74e-12b8-4d42-b68d-ac3e7c62f4ba"
+      ],
+      "description": "Choose up to three flavours from the selection of classic sandwich fillings Sandwiches served on farmhouse white and lightly seeded bread Serves approximately 3 people (12 quarters). For a full list of ingredients please go to our help page and download our allergen list.",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 10
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Sandwich Choice",
+          "minSelections": 1,
+          "maxSelections": 3,
+          "options": [
+            "Turkey and Cranberry",
+            "Chicken Mayonnaise",
+            "Chicken and Stuffing",
+            "Roast Ham",
+            "Coronation Chicken",
+            "Salami, Cheese, Dill Pickle and Mustard",
+            "Tuna Mayo and Cucumber",
+            "Egg Mayonnaise",
+            "Cheese and Pickle",
+            "Brie and Onion Chutney",
+            "Cream Cheese and Cucumber",
+            "Cheese and Onion Mix"
+          ]
+        }
+      ]
     },
     {
-      "id": "snapshot:christmas-cupcakes",
-      "name": "Christmas Cupcakes",
+      "id": "4d8483a6-9826-4136-941e-627df9023b86",
+      "name": "Large Classic Sandwich Platter",
       "menus": [
-        "Christmas Menu",
         "Christmas Menu 2026"
       ],
       "sections": [
-        "Cakes"
+        "Sandwich Platters"
       ],
-      "price": 15,
+      "price": 18,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "7f3c1772-73af-4841-a4cb-ec0f78de668b"
+      ],
+      "description": "Choose up to three flavours from the selection of classic sandwich fillings Sandwiches served on farmhouse white and lightly seeded bread Serves approximately 6 people (24 quarters of sandwich per platter) For a full list of ingredients and allergens please go to our help page...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 18
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Classic Sandwich Choice",
+          "minSelections": 1,
+          "maxSelections": 3,
+          "options": [
+            "Turkey and Cranberry",
+            "Chicken Mayonnaise",
+            "Chicken and Stuffing",
+            "Roast Ham",
+            "Coronation Chicken",
+            "Salami, Cheese, Mustard Mayo and Sliced",
+            "Tuna Mayo and Cucumber",
+            "Egg Mayonnaise",
+            "Cheese and Pickle",
+            "Cream Cheese and Cucumber",
+            "Brie and Onion Chutney",
+            "Cheese and Onion Mix"
+          ]
+        }
+      ]
     },
     {
-      "id": "snapshot:christmas-sausage-rolls",
-      "name": "Christmas Sausage Rolls",
+      "id": "05261f77-5dd2-480d-a82e-2787cc0d09ba",
+      "name": "Extra Large Classic Sandwich Platter",
       "menus": [
-        "Christmas Menu",
         "Christmas Menu 2026"
       ],
       "sections": [
-        "Savoury Treats"
+        "Sandwich Platters"
       ],
-      "price": 16,
+      "price": 27,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "07252db2-ea37-42fe-aed9-464b324d4fc1"
+      ],
+      "description": "Choose up to five flavours from the selection of classic sandwich fillings Sandwiches served on farmhouse white and lightly seeded bread Serves approximately 10 people (40 quarters of sandwich per platter) For a full list of ingredients and allergens please go to our help page...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 27
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Classic Sandwich Choice",
+          "minSelections": 1,
+          "maxSelections": 5,
+          "options": [
+            "Turkey and Cranberry",
+            "Chicken Mayonnaise",
+            "Chicken and Stuffing",
+            "Roast Ham",
+            "Coronation Chicken",
+            "Salami, Cheese, Mustard Mayo and Sliced",
+            "Tuna Mayo and Cucumber",
+            "Cheese and Pickle",
+            "Egg Mayonnaise",
+            "Cream Cheese and Cucumber",
+            "Brie and Onion Chutney",
+            "Cheese and Onion Mix"
+          ]
+        }
+      ]
     },
     {
-      "id": "snapshot:christmas-traybake-cake",
-      "name": "Christmas Traybake Cake",
+      "id": "snapshot:small-vegetarian-sandwich-platter",
+      "name": "Small Vegetarian Sandwich Platter",
       "menus": [
-        "Christmas Menu",
         "Christmas Menu 2026"
       ],
       "sections": [
-        "Cakes"
+        "Sandwich Platters"
       ],
-      "price": 15,
+      "price": 10,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "253527af-b4f8-4b73-b1ab-fe39a63024d1"
+      ],
+      "description": "Choose up to three flavours from the selection of vegetarian sandwich fillings Sandwiches served on farmhouse white and lightly seeded bread Serves approximately 3 people (12 quarters). For a full list of ingredients please go to our help page and download our allergen list",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 10
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Vegetarian Sandwich",
+          "minSelections": 1,
+          "maxSelections": 3,
+          "options": [
+            "Egg Mayonnaise",
+            "Brie with Onion Chutney",
+            "Cheddar Cheese and Pickle",
+            "Cream Cheese and Cucumber",
+            "Cheese and Onion",
+            "Bombay Potato",
+            "Falafel, Houmous and Red Pepper",
+            "Sweet Chilli Salad Layers"
+          ]
+        }
+      ]
     },
     {
-      "id": "d8308752-a134-42b5-95c6-12ba9602a88f",
-      "name": "Classic Afternoon Tea",
+      "id": "snapshot:large-vegetarian-sandwich-platter",
+      "name": "Large Vegetarian Sandwich Platter",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
-        "Afternoon Tea"
+        "Sandwich Platters"
       ],
-      "price": 24,
-      "currency": "GBP",
-      "visible": false,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:classic-crisp-box",
-      "name": "Classic Crisp Box",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 8,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "a33745c2-bdd0-4b27-b840-70aba010db86",
-      "name": "Classic Flavours Scone Platter",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Scones"
-      ],
-      "price": 8.5,
+      "price": 18,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "253dea81-e04c-4f62-9241-13ff49d5ab96"
+      ],
+      "description": "Choose up to three flavours from the selection of vegetarian sandwich fillings Sandwiches served on farmhouse white and lightly seeded bread Serves approximately 6 people (24 quarters) For a full list of ingredients please go to our help page and download our allergen list",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 18
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Vegetarian Sandwich",
+          "minSelections": 1,
+          "maxSelections": 3,
+          "options": [
+            "Egg Mayonnaise",
+            "Brie with Onion Chutney",
+            "Cheddar Cheese and Pickle",
+            "Cream Cheese and Cucumber",
+            "Cheese and Onion",
+            "Bombay Potato",
+            "Falafel, Houmous and Red Pepper",
+            "Sweet Chilli Salad Layers"
+          ]
+        }
+      ]
     },
     {
-      "id": "692ddbc9-a009-4691-b87e-1bf8ae481bb2",
-      "name": "Classic Grazing Platter",
+      "id": "snapshot:extra-large-vegetarian-sandwich-platter",
+      "name": "Extra Large Vegetarian Sandwich Platter",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
-        "Grazing Boxes"
+        "Sandwich Platters"
       ],
-      "price": 28.5,
+      "price": 27,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "b0c6fe0b-8692-4dff-b527-30924ea9240e"
+      ],
+      "description": "Choose up to three flavours from the selection of vegetarian sandwich fillings Sandwiches served on farmhouse white and lightly seeded bread Serves approximately 10 people (40 quarters) For a full list of ingredients please go to our help page and download our allergen list",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 27
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Vegetarian Sandwich",
+          "minSelections": 1,
+          "maxSelections": 5,
+          "options": [
+            "Egg Mayonnaise",
+            "Brie with Onion Chutney",
+            "Cheddar Cheese and Pickle",
+            "Cream Cheese and Cucumber",
+            "Cheese and Onion Mix",
+            "Bombay Potato",
+            "Falafel, Houmous and Red Pepper",
+            "Sweet Chilli Salad Layers"
+          ]
+        }
+      ]
     },
     {
-      "id": "snapshot:classic-rocky-road",
-      "name": "Classic Rocky Road",
+      "id": "0c5e1611-5679-4000-a6e4-bcd0aa50c9c5",
+      "name": "Vegan Sandwich Platter",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
-        "Cakes"
+        "Sandwich Platters"
       ],
-      "price": 12,
+      "price": 10,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "e8f8c53d-7011-4cde-a24d-6fb801ddd7ba"
+      ],
+      "description": "Choose up to 3 flavours from our list of vegan sandwich flavours Platter for 3 people (12 quarters) Platter for 6 people (24 quarters) Platter for 10 (40 quarters) For a full list of ingredients please download our Allergen and Ingredients List from our Help page",
+      "priceVariants": [
+        {
+          "option": "Platter for 3",
+          "price": 10
+        },
+        {
+          "option": "Platter for 6",
+          "price": 18
+        },
+        {
+          "option": "Platter for 10",
+          "price": 27
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Fillings",
+          "minSelections": 1,
+          "maxSelections": 3,
+          "options": [
+            "Bombay Potato, Spicy Vegan and Mango Chu",
+            "Falafel, Houmous and Red Pepper",
+            "Sweet Chilli Salad Layers",
+            "Stuffing, Pickled Red Cabbage and Root V",
+            "Minted Cucumber"
+          ]
+        }
+      ]
     },
     {
-      "id": "snapshot:crudites-grazing-platter",
-      "name": "Crudites Grazing Platter",
+      "id": "d3110813-7bf4-4d18-b2f0-5f39f4e66719",
+      "name": "Gluten Free Sandwich Platter",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
-        "Grazing Boxes"
+        "Sandwich Platters"
       ],
-      "price": 16,
+      "price": 11.5,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "9f9fe0ec-3ab2-4b57-81cf-df01ec23c75a"
+      ],
+      "description": "A small selection of Gluten Free sandwiches. For approximately 2/3 people. Choose up to 4 sandwich fillings Remember you can request changes to the sandwich fillings (e.g. No Mayo on the Chicken) and inform us of any further allergies in the special requests box For a full lis...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 11.5
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gluten Free Sandwich Options",
+          "minSelections": 1,
+          "maxSelections": 4,
+          "options": [
+            "Chicken Mayo",
+            "Roast Ham",
+            "Coronation Chicken",
+            "Salami, Cheese and Sliced Pickle",
+            "Tuna and Cucumber",
+            "Egg Mayonnaise",
+            "Brie and Cranberry",
+            "Cheddar and Cucumber *Vegetarian*",
+            "Cream Cheese and Cucumber *Vegetarian*",
+            "Bombay Potato *Vegan*",
+            "Sweet Chilli Salad Layers *Vegan*"
+          ]
+        }
+      ]
     },
     {
-      "id": "snapshot:deli-meats-grazing-platter",
-      "name": "Deli Meats Grazing Platter",
+      "id": "snapshot:childrens-sandwich-platter",
+      "name": "Children's Sandwich Platter",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Sandwich Platters"
+      ],
+      "price": 7.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "e2eade32-ac60-4193-ad37-a10aac398c93"
+      ],
+      "description": "our children's sandwiches are perfect for smaller appetites. made on medium sliced white bread. choose up to three flavours from the list below Platter for 3 - 12 quarters of sandwich Platter for 6 - 24 quarters of sandwich Platter for 9 - 36 quarters of sandwich Please make s...",
+      "priceVariants": [
+        {
+          "option": "Platter for 3",
+          "price": 7.5
+        },
+        {
+          "option": "Platter for 6",
+          "price": 13.5
+        },
+        {
+          "option": "Platter for 9",
+          "price": 16
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Childrens Sandwich Choice",
+          "minSelections": 1,
+          "maxSelections": 3,
+          "options": [
+            "Chicken",
+            "Ham",
+            "Cheddar Cheese",
+            "Nutella",
+            "Cream Cheese",
+            "Tuna Mayo",
+            "Egg Mayo"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:large-salad-selection-box",
+      "name": "Large Salad Selection Box",
+      "menus": [
+        "Christmas Menu 2026"
       ],
       "sections": [
         "Grazing Boxes"
@@ -276,308 +527,54 @@
       "price": 30,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "bcc8a385-bc85-483c-93ce-151bb51c27e7"
+      ],
+      "description": "Choose three salad boxes and three deli snack pots from the list below. Vegetarian, vegan and gluten free options available. Allergy warning - **May contain, gluten, milk, egg, soya, mustard, nuts, peanuts, sulphites, celery, sesame, fish, crustaceans, lupin** For a full list...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 30
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Salad Choice",
+          "minSelections": 1,
+          "maxSelections": 3,
+          "options": [
+            "Prawn Cocktail *GF*",
+            "Spicy Chicken, Lime and Mango *GF*",
+            "Prosciutto, Fig and Rocket with Balsamic Dressing",
+            "Mozzarella and Tomato with Basil Pesto *Vegetarian* *GF*",
+            "Falafel, Mint and Cucumber with Tzatziki *Vegetarian* *GF*",
+            "Feta, Olive, Semi Dried Tomato *Vegetarian* *GF*",
+            "Sweet Potato Pakora with Sweet Chilli *Vegan* *GF*",
+            "Simple Salad *Vegan* *GF*"
+          ]
+        },
+        {
+          "name": "Deli Pot Choice",
+          "minSelections": 1,
+          "maxSelections": 3,
+          "options": [
+            "Chorizo *GF*",
+            "Coleslaw *GF* *Vegetarian*",
+            "Houmous *Vegan* *GF*",
+            "Olive Selection *Vegan* *GF*",
+            "Mini Breadsticks *Vegan*",
+            "Gouda Cubes with Garlic and Pepper *Vegetarian* *GF*",
+            "Mini Peppers stuffed with Cream Cheese *Vegetarian* *GF*",
+            "Cornichons and Semi Dried Tomatoes *Vegan* *GF*"
+          ]
+        }
+      ]
     },
     {
-      "id": "05261f77-5dd2-480d-a82e-2787cc0d09ba",
-      "name": "Extra Large Classic Sandwich Platter",
+      "id": "snapshot:deli-meats-grazing-platter",
+      "name": "Deli Meats Grazing Platter",
       "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Sandwich Platters"
-      ],
-      "price": 27,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:extra-large-vegetarian-sandwich-platter",
-      "name": "Extra Large Vegetarian Sandwich Platter",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Sandwich Platters"
-      ],
-      "price": 27,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:garlic-and-herb-chicken-drumsticks",
-      "name": "Garlic and Herb Chicken Drumsticks",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 16,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "d3110813-7bf4-4d18-b2f0-5f39f4e66719",
-      "name": "Gluten Free Sandwich Platter",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Gluten Free Menu"
-      ],
-      "price": 11.5,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:homemade-pigs-in-blankets",
-      "name": "Homemade Pigs in Blankets",
-      "menus": [
-        "Christmas Menu",
         "Christmas Menu 2026"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 14,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:homemade-quiche",
-      "name": "Homemade Quiche",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 18,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "4d8483a6-9826-4136-941e-627df9023b86",
-      "name": "Large Classic Sandwich Platter",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Sandwich Platters"
-      ],
-      "price": 18,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:large-salad-selection-box",
-      "name": "Large Salad Selection Box",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 14,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:large-vegetarian-sandwich-platter",
-      "name": "Large Vegetarian Sandwich Platter",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Sandwich Platters"
-      ],
-      "price": 18,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "236df360-95d9-451c-ba61-1f0d6ba9d166",
-      "name": "Lemon Traybake Cake",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Cakes"
-      ],
-      "price": 12.5,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:mixed-box-of-pastries",
-      "name": "Mixed Box of Pastries",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 14,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:mixed-traybake-platter",
-      "name": "Mixed Traybake Platter",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Cakes"
-      ],
-      "price": 16,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:one-flavour-scone-platter",
-      "name": "One Flavour Scone Platter",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Scones"
-      ],
-      "price": 8.5,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:open-scones-with-cream-and-jam",
-      "name": "Open Scones with Cream and Jam",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Scones"
-      ],
-      "price": 12,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:orange-crunch-tiffin",
-      "name": "Orange Crunch Tiffin",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Cakes"
-      ],
-      "price": 12,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:party-crisp-selection",
-      "name": "Party Crisp Selection",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 10,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:pork-pie-selection",
-      "name": "Pork Pie Selection",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 14,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "b22d540e-4c09-4882-90bf-4f02784b3d11",
-      "name": "Pork Sausage Rolls",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 14,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:scotch-egg-selection",
-      "name": "Scotch Egg Selection",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 12,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:selection-of-cupcakes",
-      "name": "Selection of Cupcakes",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Cakes"
-      ],
-      "price": 12,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:simple-salad-box",
-      "name": "Simple Salad Box",
-      "menus": [
-        "Classic Menu"
-      ],
-      "sections": [
-        "Savoury Treats"
-      ],
-      "price": 8,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "snapshot:simple-savoury-grazing-platter",
-      "name": "Simple Savoury Grazing Platter",
-      "menus": [
-        "Classic Menu"
       ],
       "sections": [
         "Grazing Boxes"
@@ -585,83 +582,771 @@
       "price": 22,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "3605e105-a58c-4e06-b3c3-5fe2ec7db6e7"
+      ],
+      "description": "Our beautifully presented deli meat platter contains slices of Salami Milano and Spanish Chorizo, pieces of Melton Mowbury pork pie, hot honey chorizo medallions, mini cornichons, a colourful selection of cherry vine tomatoes and red grapes and is garnished with pea shoots, ra...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 22
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "692ddbc9-a009-4691-b87e-1bf8ae481bb2",
+      "name": "Classic Grazing Platter",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Grazing Boxes"
+      ],
+      "price": 28.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "0e49fc34-b372-4350-b773-0eedcb0993ad"
+      ],
+      "description": "Cured Meats, Cheeses, Fresh and Dried Fruit, Nuts, Pickles, Olives, Crackers, Mini Cheese Scones, Coleslaw, Houmous and Chilli Sauce. Can be ordered without the cured meats for a vegetarian option **Contains, Gluten, Milk, Egg, Mustard, Soya, Sulphites, Celery, Sesame and Nuts...",
+      "priceVariants": [
+        {
+          "option": "Classic Grazing Platter Large",
+          "price": 30
+        },
+        {
+          "option": "Vegetarian Grazing Platter Large",
+          "price": 28.5
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bbb0dbfa-6a9b-4d8a-9d6d-3e86348760c9",
+      "name": "Small Classic Grazing Platter",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Grazing Boxes"
+      ],
+      "price": 16.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Cured Meats, Cheeses, Fresh and Dried Fruit, Nuts, Pickles, Olives, Crackers, Crisps, Mini Cheese Scones, Coleslaw, Houmous and Chilli Sauce. Can be ordered without cured meats for a vegetarian option **Contains, Gluten, Milk, Egg, Mustard, Soya, Sulphites, Sesame and Nuts** F...",
+      "priceVariants": [
+        {
+          "option": "Classic Grazing Platter",
+          "price": 18.5
+        },
+        {
+          "option": "Vegetarian Grazing Platter",
+          "price": 16.5
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f5aaf285-3e10-415e-a365-12a86353ed15",
+      "name": "Large Cheese Board Platter",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Grazing Boxes"
+      ],
+      "price": 40,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "a selection of cheeses, grapes, dried fruits, nuts, chutney, pickles and a selection of crackers Cheeses may include, Brie, Mature Cheddar, Stilton, smoked cheese, Red Leicester and wensleydale **Allergen Warning contains gluten, milk, sulphites, mustard, nuts** For a full lis...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 40
+        }
+      ],
+      "modifierGroups": []
     },
     {
       "id": "snapshot:small-cheese-box",
       "name": "Small Cheese Box",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
         "Grazing Boxes"
       ],
-      "price": 12,
+      "price": 14.5,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
-    },
-    {
-      "id": "d13672f8-50d1-4c7a-9709-601354f28010",
-      "name": "Small Classic Sandwich Platter",
-      "menus": [
-        "Classic Menu"
+      "duplicateIds": [
+        "68322de0-50e3-40e2-9539-15a1be4652c9"
       ],
-      "sections": [
-        "Sandwich Platters"
+      "description": "Our small cheese box is the perfect accompaniment to our cheese scones. Contains a selection of cheeses, grapes, dried fruits, nuts, chutney and pickles. Cheeses included are Brie, Smoked Cheese, Mature Cheddar and Stilton Suitable for vegetarians **Allergen Warning - Contains...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 14.5
+        }
       ],
-      "price": 10,
-      "currency": "GBP",
-      "visible": true,
-      "duplicateIds": []
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
     },
     {
       "id": "snapshot:small-vegan-grazing-platter",
       "name": "Small Vegan Grazing Platter",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
         "Grazing Boxes"
       ],
-      "price": 16,
+      "price": 16.5,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "387547b4-b3ef-4480-b974-3a1ac9ba7c32"
+      ],
+      "description": "Falafel, olives, sunkissed tomatoes, pickles, vegan crisps, grapes, fresh vine tomatoes, houmous, guacamole, sweet chilli dipping sauce. **Contains gluten, sulphites, soya, sesame and nuts** For a full list of ingredients and allergens please go to our help page and download o...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 16.5
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
     },
     {
-      "id": "snapshot:small-vegetarian-sandwich-platter",
-      "name": "Small Vegetarian Sandwich Platter",
+      "id": "snapshot:simple-savoury-grazing-platter",
+      "name": "Simple Savoury Grazing Platter",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
-        "Sandwich Platters"
+        "Grazing Boxes"
       ],
-      "price": 10,
+      "price": 20,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "127e3605-6000-4d6a-ad2a-2fd52fa306ae"
+      ],
+      "description": "Cheese, ham, crackers, sausages, chicken poppers, carrots, cucumber, grapes and strawberries. Simple food for little ones or fussy big ones! **Allergen Warning - contains gluten, milk, soya, sulphites** For a full list of ingredients please download our Allergens and Ingredien...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 20
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:crudites-grazing-platter",
+      "name": "Crudites Grazing Platter",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Grazing Boxes"
+      ],
+      "price": 19.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "df422338-5a04-4902-814f-c210647ecb0f"
+      ],
+      "description": "Colourful, Fresh vegetables and berries make up our crudities grazing platter. Perfect for adult and children's parties as a great healthy option and a way to bring colour to your buffet table. Cucumber, red pepper and carrot sticks, sugar snap peas, sliced cherry tomatoes and...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 19.5
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "92d87ca4-719c-4a6f-820f-f147ccf3c6fc",
+      "name": "Fresh Fruit Platter",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Grazing Boxes"
+      ],
+      "price": 25,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "A selection of fresh fruit which may include, watermelon, grapes, strawberries, raspberries, blueberries, honeydew melon, pineapple, mango and kiwi Contents may vary depending upon availability and seasonality Please notify us of any allergies in the special requests box below...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 25
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:homemade-pigs-in-blankets",
+      "name": "Homemade Pigs in Blankets",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 12.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "49712108-9d55-463e-bcb6-ccfb91fa1ee4"
+      ],
+      "description": "Traditional Christmas favourite. Pork Sausages wrapped in streaky bacon Approximately 24 in a box **Allergen Warning - contains gluten, soya and sulphites** For a full list of ingredients download our Ingredients and Allergen List from our help page",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 12.5
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:homemade-quiche",
+      "name": "Homemade Quiche",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 21,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "b99ae9f0-e3b1-4fda-94f3-c7c5453bbac8"
+      ],
+      "description": "Traditional Homemade 8 Inch Quiche Can be precut into 8 or 16 pieces or left uncut **Allergen Warning - contains gluten, egg, milk** For a full list of ingredients download our Allergens and Ingredients List from our Help Page.",
+      "priceVariants": [
+        {
+          "option": "Bacon, Cheddar and Onion",
+          "price": 24
+        },
+        {
+          "option": "Tomato, Pepper, Spinach and Feta",
+          "price": 24
+        },
+        {
+          "option": "Brocolli and Stilton",
+          "price": 24
+        },
+        {
+          "option": "Cheddar and Onion",
+          "price": 21
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Quiche Portion Size",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "Portioned into 8",
+            "Portioned into 16",
+            "Whole Quiche - Uncut"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:mixed-box-of-pastries",
+      "name": "Mixed Box of Pastries",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 12.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "ee94b5c6-336a-4bfe-b586-00184ba7e003"
+      ],
+      "description": "Choose Two From: Sausage Rolls (8 regular box, 24 large box) Cheese and Tomato Pinwheels (25 approx regular box, 75 large box) Vegan Spiced Pinwheels(25 regular box, 75 large box) Cheese and Onion Rolls (8 regular box, 24 large box) Cheesy garlic pinwheels (25 regular box, 75...",
+      "priceVariants": [
+        {
+          "option": "Regular Box",
+          "price": 12.5
+        },
+        {
+          "option": "Large Box",
+          "price": 32
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Pastry Selection",
+          "minSelections": 2,
+          "maxSelections": 2,
+          "options": [
+            "Sausage Rolls",
+            "Cheese and Tomato Pinwheels",
+            "Cheese and Onion Rolls",
+            "Cheesy Garlic Pinwheels",
+            "Spiced Vegan Pinwheels"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:christmas-sausage-rolls",
+      "name": "Christmas Sausage Rolls",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 12.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "b16114a9-15e3-458e-8c2c-6bfd9229095a"
+      ],
+      "description": "Our traditional homemade pork sausage rolls lined with apple and pear chutney and sprinkled with Christmas spice Boxes of 16 or 48 **Allergy Warning - Contains gluten, milk, egg, sulphites** For a full list of ingredients please download our Allergen and Ingredients List from...",
+      "priceVariants": [
+        {
+          "option": "Box of 16",
+          "price": 12.5
+        },
+        {
+          "option": "Box of 48",
+          "price": 32
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:scotch-egg-selection",
+      "name": "Scotch Egg Selection",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 12.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "cd6a4c47-ec24-44b7-b64e-05e301a0e803"
+      ],
+      "description": "A selection of large scotch egg pieces and smaller scotch egg bites, garnished with peashoots. Approximately 28 pieces **May contain - GLUTEN, EGG, MUSTARD** For a full list of ingredients please download or Allergens and Ingredients List from our Help Page",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 12.5
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "b22d540e-4c09-4882-90bf-4f02784b3d11",
+      "name": "Pork Sausage Rolls",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 12.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "c4b9e26c-a4f4-4584-bedb-579ffe4df776"
+      ],
+      "description": "Homemade Pork Sausage Rolls Boxes of 16 or 48 **Allergen Warning - Gluten, Sulphites, Egg and Milk** For a full list of ingredients and allergens please go to our help page and download our Allergen List",
+      "priceVariants": [
+        {
+          "option": "Box of 16",
+          "price": 12.5
+        },
+        {
+          "option": "Box of 48",
+          "price": 32
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:pork-pie-selection",
+      "name": "Pork Pie Selection",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 12.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "41f13ae6-b8d0-4d5e-88d6-d09dc26123c7"
+      ],
+      "description": "24 pieces of delicious Melton Mowbray pork pies garnished with peashoots. **Allergy warning - contains gluten, egg, sulphites**",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 12.5
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:garlic-and-herb-chicken-drumsticks",
+      "name": "Garlic and Herb Chicken Drumsticks",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "f6ed3319-289c-458d-84e7-b81666eab02b"
+      ],
+      "description": "Chicken drumsticks coated in garlic and herb seasoning Approximately 8 drumsticks per box (1kg drumsticks) For a full list of ingredients download our Allergens and Ingredients List from our Help Page",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:bbq-chicken-drumsticks",
+      "name": "BBQ Chicken Drumsticks",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "77c290e5-0225-4497-a194-b2fc713b11ec"
+      ],
+      "description": "Chicken drumsticks coated in BBQ seasoning and drizzled with a sticky caramalised BBQ sauce. Approximately 8 drumsticks per box (1kg drumsticks) **May contain - CLERY, GLUTEN, EGG,MILK,MUSTARD, SOYA** For a full list of ingredients download our Allergens and Ingredients List f...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:cheese-and-onion-rolls",
+      "name": "Cheese and Onion Rolls",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 12.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "2fc2d8f3-7aff-488a-9e4e-b55a2520f097"
+      ],
+      "description": "A tasty pastry treat made from mature cheddar cheese, potato, onion and spring onion Suitable for vegetarians **Allergen Warning - Contains gluten, milk, egg, mustard** For a full list of ingredients please download our Allergens and Ingredients List from our help page",
+      "priceVariants": [
+        {
+          "option": "Small Box 16 Rolls",
+          "price": 12.5
+        },
+        {
+          "option": "Large Box 48 Rolls",
+          "price": 32
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:cheese-and-tomato-pastry-pinwheels",
+      "name": "Cheese and Tomato Pastry Pinwheels",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 9,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "3b52daa4-d7b3-42f7-ae86-c8152bde224d"
+      ],
+      "description": "Bitesize, Crispy, Flaky, Puff Pastry Pieces with Cheddar Cheese and Tomato Suitable for Vegetarians ** Contains Gluten and Milk** For a full list of ingredients and allergens please go to our help page and download our Allergen List",
+      "priceVariants": [
+        {
+          "option": "Small Box - Approx 40 pieces",
+          "price": 9
+        },
+        {
+          "option": "Large Box - Approx 120 Pieces",
+          "price": 20
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:cheesy-garlic-pinwheels",
+      "name": "Cheesy Garlic Pinwheels",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 9,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "56f09712-26e3-478a-a46b-7218ac8eb5e2"
+      ],
+      "description": "Small puff pastry pinwheels with a cheesy, garlic filling Suitable for Vegetarians **Allergen Warning - contains gluten, milk, mustard** For a full list of ingredients download our Allergen and Ingredient List from our help page",
+      "priceVariants": [
+        {
+          "option": "Small Box - Approx 40 pieces",
+          "price": 9
+        },
+        {
+          "option": "Large Box - Approx 120 Pieces",
+          "price": 20
+        }
+      ],
+      "modifierGroups": []
     },
     {
       "id": "snapshot:spiced-vegan-pinwheels",
       "name": "Spiced Vegan Pinwheels",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
         "Savoury Treats"
       ],
-      "price": 12,
+      "price": 9,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "5ab14f44-db50-4181-a6b7-853979a899da"
+      ],
+      "description": "Homemade pastry pinwheels with a spicy vegan, vegetable filling **Allergen Warning - Contains gluten, nuts, peanuts, sulphites, mustard** For a full list of ingredients download our Allergens and Ingredients List from our Help Page",
+      "priceVariants": [
+        {
+          "option": "Small Box - Approx 40 pieces",
+          "price": 9
+        },
+        {
+          "option": "Large Box - Approx 120 Pieces",
+          "price": 20
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "77922070-0d68-4c68-b9eb-db0cc4939ada",
+      "name": "Savoury Cheese Scone Bites",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 10.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Choose up to two flavours of small cheese scones. Crispy on the outside, soft in the middle. Approximately 16 in a box Our Small Cheese Box is the perfect accompaniment to our cheese scone bites **All our Savoury Scones Contain, Gluten and Milk, Some Contain Nuts** For a full...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 10.5
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Cheese Scone Flavour",
+          "minSelections": 1,
+          "maxSelections": 2,
+          "options": [
+            "Stilton and Walnut",
+            "Cheddar and Parmesan",
+            "Feta, Garlic and Rosemary",
+            "Wensleydale and Cranberry"
+          ]
+        },
+        {
+          "name": "Butter and Chutneys",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "Add Box of Butter and Chutneys",
+            "No Butter and Chutneys"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:simple-salad-box",
+      "name": "Simple Salad Box",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 6.95,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "686c1d5f-5bd4-4f3a-821c-feb423f390f4"
+      ],
+      "description": "Mix of green leaf, cucumber, cherry tomato and spring onion with a pot of balsamic salad dressing **Allergy Warning - contains sulphites** For a full list of ingredients please download our Allergens and Ingredient list from our help page",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 6.95
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "be5a5997-f00a-47a4-9813-18ac63f74476",
+      "name": "Savoury Cheese Scones",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 10.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Choose from four flavours of our delicious, homemade cheese scones. These are a larger, regular sized, scone compared to our cheese scone bites Come in boxes of 6, 12 or 20 We recommend adding our Cheese Board Grazing Platter as the perfect accompaniment **Allergen Warning - c...",
+      "priceVariants": [
+        {
+          "option": "Box of 6",
+          "price": 10.5
+        },
+        {
+          "option": "Box of 12",
+          "price": 15
+        },
+        {
+          "option": "Box of 20",
+          "price": 20
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Cheese Scone Flavour",
+          "minSelections": 1,
+          "maxSelections": 2,
+          "options": [
+            "Stilton and Walnut",
+            "Cheddar and Parmesan",
+            "Feta, Garlic and Rosemary",
+            "Wensleydale and Cranberry"
+          ]
+        },
+        {
+          "name": "Butter and chutneys",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "For 6 - 12 scones",
+            "For 20 scones"
+          ]
+        }
+      ]
     },
     {
       "id": "snapshot:sweet-chilli-topped-crisps",
       "name": "Sweet Chilli Topped Crisps",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 8.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "ecdf9be9-ee6e-4522-a009-34b0b3738080"
+      ],
+      "description": "A variety of different sweet chilli crisps, topped with spring onion, fresh chilli, coriander, chilli flakes and served with a pot of sweet chilli sauce. A brighter and spicier alternative to a simple box of crisps! Allergen Warning **May contain - gluten, milk, celery**",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 8.5
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:classic-crisp-box",
+      "name": "Classic Crisp Box",
+      "menus": [
+        "Christmas Menu 2026"
       ],
       "sections": [
         "Savoury Treats"
@@ -669,35 +1354,1529 @@
       "price": 6,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "9639001d-6fb3-4c8c-bce3-3a20d14bb22e"
+      ],
+      "description": "Lightly sea salted hand cooked crisps Come in boxes to serve approximately 8 people or 20 people These crisps are suitable for vegans and coeliacs For a full list of ingredients please download our Allergen and Ingredient List from our help page",
+      "priceVariants": [
+        {
+          "option": "Small Box - serves approx 8",
+          "price": 6
+        },
+        {
+          "option": "Large Platter Box - serves approx 20+",
+          "price": 12.5
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:party-crisp-selection",
+      "name": "Party Crisp Selection",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Savoury Treats"
+      ],
+      "price": 6,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "cf0d196c-6457-420a-b4f9-f2596036e588"
+      ],
+      "description": "Bacon rashers, cheese puffs and onion rings. Perfect for a children's party! Come in boxes for approximately 8 or 20 *Allergen Warning - Gluten, Milk* For a full list of ingredients please download our Ingredients and Allergen List from our help page",
+      "priceVariants": [
+        {
+          "option": "Small Box (serves approx 8)",
+          "price": 6
+        },
+        {
+          "option": "Large Box (serves approx 20)",
+          "price": 12.5
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:mixed-traybake-platter",
+      "name": "Mixed Traybake Platter",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 35,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "bdc25abe-66ce-4d70-ad17-c5738b101884"
+      ],
+      "description": "24 pieces of our delicious homemade traybake cakes topped with buttercream Choose three flavours from the selection below **Allergen Warning - contains gluten, milk, egg, sulphites, nuts, peanuts and soya** for a full list of ingredients please download our Allergen and Ingred...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 35
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Traybake Flavours",
+          "minSelections": 3,
+          "maxSelections": 3,
+          "options": [
+            "Vanilla with Xmas Topper",
+            "Xmas Biscoff",
+            "Peppermint Candy Cane",
+            "Ferrero Roche",
+            "Vanilla",
+            "Chocolate",
+            "Biscoff",
+            "White Choc and Rasp",
+            "Coffee",
+            "Victoria"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cbdceda2-9a48-4aa6-be84-bc98967d7a0b",
+      "name": "Victoria Sponge",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 18,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Victoria Sponge Filled with Vanilla Buttercream and Strawberry Jam. Decorated with a Christmas Wreath. 6 Inch Cake Serves 4-5, 8 Inch Cake Serves 8-10. Suitable for Vegetarians. **Contains Gluten, Milk, Eggs** For a full list of ingredients and allergens please go to our help...",
+      "priceVariants": [
+        {
+          "option": "6 Inch, Serves 4-5",
+          "price": 18
+        },
+        {
+          "option": "8 Inch, Serves 8-10",
+          "price": 25
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "Christmas Gift Wrap",
+            "Birthday Gift Wrap",
+            "Thank you Gift Wrap",
+            "Congratulations Gift Wrap",
+            "No Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:christmas-traybake-cake",
+      "name": "Christmas Traybake Cake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "72361054-77b0-425d-88f6-7bcccba29b2d"
+      ],
+      "description": "Homebaked, One layered vanilla sponge cake, topped with vanilla buttercream, christmas sprinkles and our favourite handcrafted iced christmas characters! Precut into 9 pieces - approx 6cmx6cm each Suitable for vegetarians **Allergen Warning - Contains, gluten, egg, soya, milk*...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "7127db91-6e3b-4d0a-8ee6-9bc28ccb0750",
+      "name": "Christmas Biscoff Traybake Cake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Home baked biscoff sponge with dried cranberry pieces, topped with a drizzle of biscoff sauce and a piping of butter cream with a subtle orange flavour and mixed christmas spice Pre-cut into 9 pieces - approx 6cmx6cm Suitable for vegetarians ALLERGY WARNING **contains gluten,...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "37b3c071-f168-4469-b5ec-0628fa2e9691",
+      "name": "Ferrero Roche Traybake Cake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "One layered chocolate traybake cake topped with chocolate hazelnut buttercream, chopped hazelnuts and crushed Ferrero Roche Precut into 9 pieces - approx 6cmx6cm each Suitable for vegetarians **Allergen Warning - contains gluten, milk, egg, nuts, peanuts, soya** For a full lis...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "9a147608-0ad6-41b4-89b9-0deb8399d08f",
+      "name": "Peppermint Candy Cane Traybake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Vanilla sponge topped with peppermint buttercream and crushed Christmas candy canes Pre-cut into 9 pieces Allergy Warning **contains gluten, milk, egg** For a full list of ingredients download our Allergens and Ingredients list from our help page",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "6cc4a1e3-7847-42b5-b073-4a3df157ee57",
+      "name": "Vanilla Traybake Cake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 12.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Simple but yummy cake that's perfect for a children's party. Vanilla sponge topped with either icing or vanilla buttercream and sprinkles Pre cut into nine pieces Suitable for Vegetarians Allergen warning **Contains Gluten, Milk, Egg** For a full list of ingredients and allerg...",
+      "priceVariants": [
+        {
+          "option": "Icing and Sprinkles",
+          "price": 12.5
+        },
+        {
+          "option": "Vanilla Buttercream and Sprinkles",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1e4db04e-f697-4fa7-8576-06f3100436e8",
+      "name": "Chocolate Traybake Cake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 12.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "A simple but delicious one layered traybake cake topped with a chocolate icing or chocolate buttercream Precut into nine pieces Allergen warning **Contains Gluten, Milk, Eggs, Soya and may Contain Nuts and peanuts** For a full list of ingredients and allergens please go to our...",
+      "priceVariants": [
+        {
+          "option": "Chocolate Icing",
+          "price": 12.5
+        },
+        {
+          "option": "Chocolate Buttercream",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "236df360-95d9-451c-ba61-1f0d6ba9d166",
+      "name": "Lemon Traybake Cake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 12.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "ce903524-ec8e-4401-a396-78e9900adfd1"
+      ],
+      "description": "One layered lemon sponge topped with lemon icing feathered with delicious lemon curd Precut into 9 pieces (6cmx6cm approx) Suitable for vegetarians **Allergen Warning - Contains Gluten, egg, milk, sulphites** For a full list of ingredients please download our Allergen and Ingr...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 12.5
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "da726d6e-1bcf-4f61-b8ba-99f6b1f5dd7a",
+      "name": "Victoria Traybake Cake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "One layered, vanilla sponge, topped with vanilla buttercream, a drizzle of strawberry jam and a slice of fresh strawberry and freeze dried strawberries Precut into 9 pieces (approx 6cmx6cm) **Allergen Warning - contains gluten, milk, egg** For a full list of ingredients please...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "7423d8e8-7a70-4f73-b586-9cd3bcff3b76",
+      "name": "Biscoff Traybake Cake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "84a3e4d8-4f21-4c8b-8564-5422f9da7c41"
+      ],
+      "description": "One layered Biscoff sponge cake, topped with biscoff buttercream, crumb and biscoff drizzle Pre cut into 9 pieces **Allergen Warning - Contains gluten, milk, soya, eggs** For a full list of ingredients download our Allergens and Ingredients List from our Help Page",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a1c7b73c-cfeb-4abb-88c0-03640b5cb595",
+      "name": "White Choc and Raspberry Traybake Cake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "One layered vanilla, white choc and raspberry sponge. Topped with vanilla buttercream, freeze dried raspberries and white chocolate shavings Pre cut into 9 pieces **Allergy Warning - Contains gluten, milk, egg, soya, nuts and peanuts** For a full list of ingredients please dow...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "8efcf86c-0b1f-4777-92be-dc86bece1b3d",
+      "name": "Chocolate Sponge Cake",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 18,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Chocolate Sponge with Chocolate Buttercream, Chocolate Ganache and Milk Chocolate Flake Comes in either a 6 Inch Cake That Serves 4-5 or an 8 Inch Cake that Serves 8-10 Suitable for Vegetarians **Contains Gluten, Milk, Eggs, Soya** For a full list of ingredients and allergens...",
+      "priceVariants": [
+        {
+          "option": "6 Inch (serves 4-5)",
+          "price": 18
+        },
+        {
+          "option": "8 Inch (serves 8/10)",
+          "price": 25
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b9218c53-4963-44a1-a0b4-35a9653c5055",
+      "name": "Biscoff Sponge",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 18,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Our Best Selling Biscoff Sponge Cake, Filled and Topped with Biscoff Buttercream, Biscoff Sauce and Biscoff Pieces Comes in either a 6 Inch Cake That Serves 4-5 or an 8 Inch Cake that Serves 8-10 Suitable for Vegetarians **Contains Gluten, Milk, Eggs, Soya** For a full list of...",
+      "priceVariants": [
+        {
+          "option": "6 Inch, Serves 4-5",
+          "price": 18
+        },
+        {
+          "option": "8 Inch, Serves 8-10",
+          "price": 25
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "63cc933a-065a-473f-a1c4-af970e4b533c",
+      "name": "Fresh Cream Victoria Sponge",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cakes"
+      ],
+      "price": 18,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Our traditional Victoria Sponge with filled with strawberry jam and fresh whipped double cream. Topped with freeze dried strawberries! Comes as either a 6 inch (serves 4 to 5) or 8 inch cake (serves 8 to 10) **Allergen Warning - contains gluten, milk, eggs** For a full list of...",
+      "priceVariants": [
+        {
+          "option": "6 Inch, Serves 4-5",
+          "price": 18
+        },
+        {
+          "option": "8 Inch, Serves 8-10",
+          "price": 25
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:christmas-cupcakes",
+      "name": "Christmas Cupcakes",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cupcakes"
+      ],
+      "price": 18,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "8eed7dfa-1818-4e34-a841-4f18f6788df0"
+      ],
+      "description": "Tis the season so our favourite iced Christmas characters are back! Homemade Vanilla cupcake with Vanilla Buttercream and a handcrafted Christmas Character Icing Topper Come in Boxes of 6 or 12 Suitable for Vegetarians **Contains Gluten, Milk, Egg, Soya and May Contain Nuts**...",
+      "priceVariants": [
+        {
+          "option": "6 Cupcakes",
+          "price": 18
+        },
+        {
+          "option": "12 Cupcakes",
+          "price": 30
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "186f0a35-539f-46bf-bd57-5bb04374e259",
+      "name": "Classic Cupcakes",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cupcakes"
+      ],
+      "price": 16,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Vanilla sponge cupcakes with a variety of buttercream flavours including, vanilla with a white chocolate centre, biscoff with a biscoff sauce centre and chocolate with a chocolate sauce Centre Available in boxes of six or twelve Suitable for vegetarians **Contains Gluten, Milk...",
+      "priceVariants": [
+        {
+          "option": "6 Cupcakes",
+          "price": 16
+        },
+        {
+          "option": "12 Cupcakes",
+          "price": 28
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:selection-of-cupcakes",
+      "name": "Selection of Cupcakes",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Cupcakes"
+      ],
+      "price": 18,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "4c30b6bd-d531-4775-9165-0dad565da2b1"
+      ],
+      "description": "Choose one to three flavours from the list below. All of these cupcakes have vanilla sponge filled with different flavours of ganache and sauces and topped with different flavours of buttercream Available in Boxes of six or twelve Suitable for Vegetarians **Contain Gluten, Mil...",
+      "priceVariants": [
+        {
+          "option": "6 Cupcakes",
+          "price": 18
+        },
+        {
+          "option": "12 Cupcakes",
+          "price": 30
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Cupcake Flavours",
+          "minSelections": 1,
+          "maxSelections": 3,
+          "options": [
+            "White Chocolate and Vanilla",
+            "Milk Chocolate",
+            "Biscoff",
+            "Oreo",
+            "Chocolate Hazelnut",
+            "Lemon",
+            "Honeycomb Caramel",
+            "Milk Chocolate Orange",
+            "Raspberry Dodger"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "89174bf3-a92c-4952-8fef-719b84ab03ce",
+      "name": "Black Forest Scones",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Scones"
+      ],
+      "price": 20,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Chocolate scone, filled with cherry jam and whipped double cream **Allergen Warning - contains, gluten, milk, soya, nuts and peanuts** For a full list of ingredients please download our Allergen and Ingredients List from our Help Page",
+      "priceVariants": [
+        {
+          "option": "10 Scones",
+          "price": 20
+        },
+        {
+          "option": "18 Scones",
+          "price": 35
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1ff693ba-815a-4f56-966e-86d7951d2443",
+      "name": "Open Lemon and Ginger Scones",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Scones"
+      ],
+      "price": 25,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Homemade ginger scones, lightly spiced for a beautiful Christmas flavour and aroma, halved and topped with lemon curd, whipped double cream, dried blackberries and physalis Platter of 20 pieces Suitable for vegetarians *Allergen Warning - contains gluten, milk, sulphites*",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 25
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "snapshot:open-scones-with-cream-and-jam",
+      "name": "Open Scones with Cream and Jam",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Scones"
+      ],
+      "price": 25,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "4675ffcb-2f03-4cf6-aafd-78b85b43ff19"
+      ],
+      "description": "Our delicious homemade plain scones, split in half and topped with whipped double cream and either raspberry jam with freeze dried raspberries, strawberry jam with freeze dried strawberries, blackcurrant jam with freeze dried berries or lemon curd with freeze dried blueberry p...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 25
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Open Scone Options",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "Raspberry Jam with Freeze Dried Raspberr",
+            "Strawberry Jam with Freeze Dried Strawbe",
+            "Blackcurrant Jam with Freeze Dried Berri",
+            "Lemon Curd with Freeze Dried Blueberries",
+            "Mixed Box of all Four Flavours"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a33745c2-bdd0-4b27-b840-70aba010db86",
+      "name": "Classic Flavours Scone Platter",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Scones"
+      ],
+      "price": 8.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "20cb02bf-5c48-467c-8737-db425c7dd22f"
+      ],
+      "description": "Plain, Sultana and Cherry Scones. Option to add Clotted Cream, Raspberry, Strawberry and Blackcurrant Jam. Served in platters of 6, 12 or 20. Suitable for Vegetarians. **Contains Gluten, Milk, Sulphites** For a full list of ingredients please got our help page and download our...",
+      "priceVariants": [
+        {
+          "option": "Platter of 6",
+          "price": 8.5
+        },
+        {
+          "option": "Platter 12",
+          "price": 13.5
+        },
+        {
+          "option": "Platter of 20",
+          "price": 18
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Cream and Jam",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "Clotted Cream and Jam for 6",
+            "Clotted Cream and Jam for 12",
+            "Clotted Cream and Jam for 20",
+            "No Cream and Jam"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0e5b4900-eed2-41d7-b6d7-fb6205e86061",
+      "name": "Luxury Scone Platter",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Scones"
+      ],
+      "price": 10.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "A selection of our luxury scones: White Chocolate and Raspberry Scone, Dark Chocolate and Cherry Scone and Lemon Scone. Can be ordered with Clotted Cream, Raspberry Jam, Cherry Jam and Lemon Curd. Come in Platters of 6 or 12. Suitable for Vegetarians **Contains Gluten, Milk, S...",
+      "priceVariants": [
+        {
+          "option": "Platter of 6 Scones",
+          "price": 10.5
+        },
+        {
+          "option": "Platter of 12 Scones",
+          "price": 15.5
+        },
+        {
+          "option": "Platter of 20 Scones",
+          "price": 20
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Cream and Jam",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "Clotted Cream and Jam for 6",
+            "Clotted Cream and Jam for 12",
+            "Clotted Cream and Jam for 20",
+            "No Cream and Jam"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:one-flavour-scone-platter",
+      "name": "One Flavour Scone Platter",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Scones"
+      ],
+      "price": 8.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "4bd95ce4-a1d4-433c-9377-1305e2a412bb"
+      ],
+      "description": "Choose a Flavour of Scones from the List Below. Come in Boxes of 6, 12 or 20. Option to Add Clotted Cream and Jams/Preserves/Spreads. Suitable for Vegetarians **All of our scones contain Gluten and Milk, some also contain Sulphites, Soya, Peanuts and Nuts** For a full list of...",
+      "priceVariants": [
+        {
+          "option": "Plain",
+          "price": 8.5
+        },
+        {
+          "option": "Sultana",
+          "price": 8.5
+        },
+        {
+          "option": "Cherry",
+          "price": 8.5
+        },
+        {
+          "option": "Lemon",
+          "price": 8.5
+        },
+        {
+          "option": "Dark Chocolate and Cherry",
+          "price": 10.5
+        },
+        {
+          "option": "White Chocolate and Raspberry",
+          "price": 10.5
+        },
+        {
+          "option": "Milk Chocolate, Cranberry and Raisin",
+          "price": 10.5
+        },
+        {
+          "option": "Triple Chocolate",
+          "price": 10.5
+        },
+        {
+          "option": "White Chocolate and Hazelnut",
+          "price": 10.5
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Box Size",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "Box of 6",
+            "Box of 12",
+            "Box of 20"
+          ]
+        },
+        {
+          "name": "Cream and Jam",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "Clotted Cream and Jam for 6",
+            "Clotted Cream and Jam for 12",
+            "Clotted Cream and Jam for 20",
+            "No Cream and Jam"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "be5a5997-f00a-47a4-9813-18ac63f74476",
+      "name": "Savoury Cheese Scones",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Scones"
+      ],
+      "price": 10.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Choose from four flavours of our delicious, homemade cheese scones. These are a larger, regular sized, scone compared to our cheese scone bites Come in boxes of 6, 12 or 20 We recommend adding our Cheese Board Grazing Platter as the perfect accompaniment **Allergen Warning - c...",
+      "priceVariants": [
+        {
+          "option": "Box of 6",
+          "price": 10.5
+        },
+        {
+          "option": "Box of 12",
+          "price": 15
+        },
+        {
+          "option": "Box of 20",
+          "price": 20
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Cheese Scone Flavour",
+          "minSelections": 1,
+          "maxSelections": 2,
+          "options": [
+            "Stilton and Walnut",
+            "Cheddar and Parmesan",
+            "Feta, Garlic and Rosemary",
+            "Wensleydale and Cranberry"
+          ]
+        },
+        {
+          "name": "Butter and chutneys",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "For 6 - 12 scones",
+            "For 20 scones"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "77922070-0d68-4c68-b9eb-db0cc4939ada",
+      "name": "Savoury Cheese Scone Bites",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Scones"
+      ],
+      "price": 10.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Choose up to two flavours of small cheese scones. Crispy on the outside, soft in the middle. Approximately 16 in a box Our Small Cheese Box is the perfect accompaniment to our cheese scone bites **All our Savoury Scones Contain, Gluten and Milk, Some Contain Nuts** For a full...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 10.5
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Cheese Scone Flavour",
+          "minSelections": 1,
+          "maxSelections": 2,
+          "options": [
+            "Stilton and Walnut",
+            "Cheddar and Parmesan",
+            "Feta, Garlic and Rosemary",
+            "Wensleydale and Cranberry"
+          ]
+        },
+        {
+          "name": "Butter and Chutneys",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "Add Box of Butter and Chutneys",
+            "No Butter and Chutneys"
+          ]
+        }
+      ]
     },
     {
       "id": "snapshot:sweet-treats-selection-box",
       "name": "Sweet Treats Selection Box",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
-        "Cakes"
+        "Sweet Treats"
       ],
-      "price": 12,
+      "price": 15,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [
+        "b2bc0655-3834-4839-b6db-24380662690c"
+      ],
+      "description": "Choose three flavours from our list of homemade tiffins and rocky road. Can be cut into 9 pieces (6cmx6cm) or 18 pieces (3cmx6cm). **Allergen Warning - contains gluten, milk, soya, nuts, peanuts, sulphites** May not be suitable for vegetarians due to gelatine in marshmallow of...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Size of Pieces",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "9 Pieces (6cmx6cm)",
+            "18 Small Pieces (3cmx6cm)"
+          ]
+        },
+        {
+          "name": "Flavours",
+          "minSelections": 3,
+          "maxSelections": 3,
+          "options": [
+            "Christmas Rocky Road",
+            "Mint Choc Tiffin",
+            "Biscoff Rocky Road",
+            "Vegan Fruit and Nut Tiffin",
+            "Orange Crunch Tiffin",
+            "Classic Rocky Road",
+            "Very Berry White Choc Tiffin"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
     },
     {
-      "id": "0c5e1611-5679-4000-a6e4-bcd0aa50c9c5",
-      "name": "Vegan Sandwich Platter",
+      "id": "b75796a8-8d44-454d-86c0-61cca718a166",
+      "name": "Chocolate Brownie",
       "menus": [
-        "Classic Menu"
+        "Christmas Menu 2026"
       ],
       "sections": [
-        "Sandwich Platters"
+        "Sweet Treats"
       ],
-      "price": 10,
+      "price": 19,
       "currency": "GBP",
       "visible": true,
-      "duplicateIds": []
+      "duplicateIds": [],
+      "description": "The most delicious homemade chocolate brownie. Can be cut into either 9 (6cmx6cm) or 18 (3cmx6cm) Pieces. Suitable for Vegetarians. **Contains Gluten, Egg, Milk, Soya, Peanuts and Nuts** For a full list of ingredients please got our help page and download our Allergen List.",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 19
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Size of Pieces",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "9 Pieces (6cmx6cm)",
+            "18 Small Pieces (3cmx6cm)"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fb2f1223-38f5-42d9-8f9b-8f4efd9aaf88",
+      "name": "Very Berry White Choc Tiffin",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Sweet Treats"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "White choc tiffin with dried pieces of cranberry, raspberry, cherry and strawberry and biscuit pieces. Can be cut into either 9 (6cmx6cm) or 18 (3cmx6cm) pieces. **Allergen Warning - Contains gluten, milk, soya, nuts, peanuts and sulphites** For a full list of ingredients plea...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Size of Pieces",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "9 Pieces (6cmx6cm)",
+            "18 Small Pieces (3cmx6cm)"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "Birthday Gift Wrap",
+            "Children's Birthday Gift Wrap",
+            "Thank you Gift Wrap",
+            "Congratulations Gift Wrap",
+            "Happy Easter Gift Wrap",
+            "No Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "8895d774-ded7-4b57-8da1-614e160038ec",
+      "name": "Biscoff Rocky Road",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Sweet Treats"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Rocky road made with biscoff flavoured white and milk chocolate, biscoff biscuit pieces and marshmallow. Can be cut into either 9 (6cmx6cm) or 18 (3cmx6cm) pieces. Not suitable for Vegetarians, contains pork gelatine. **Allergen Warning - Contains gluten, milk, soya, nuts, pea...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Size of Pieces",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "9 Pieces (6cmx6cm)",
+            "18 Small Pieces (3cmx6cm)"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "31758fb2-2fd9-43cb-a03d-6601c0bf325f",
+      "name": "Mint Choc Tiffin",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Sweet Treats"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Minty dark chocolate with mint chocolate biscuits and after eight mints Can be cut into 9 pieces (6cmx6cm) or 18 pieces (3cmx6cm) **Allergen Warning - contains gluten, milk, soya, nuts, peanuts** For a full list of ingredients download our Allergen and Ingredient list from our...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "1b0fe125-2894-4cea-b400-a2a556f3f447",
+      "name": "Christmas Rocky Road",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Sweet Treats"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Our much loved classic rocky road with added christmas sprinkles and chocolates Can be cut into 9 pieces (6cmx6cm) or 18 pieces (3cmx6cm) Not suitable for vegetarians **Allergen Warning - contains gluten, milk, soya, nuts, peanuts** For a full list of ingredients download our...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:orange-crunch-tiffin",
+      "name": "Orange Crunch Tiffin",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Sweet Treats"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "edb2d7da-43d1-42e7-9460-d3ec88db80bb"
+      ],
+      "description": "Orange chocolate with crunchy pieces of honeycomb and biscuit. Can Be Cut Into Either 9 (6cmx6cm) or 18 Pieces (3cmx6cm). Suitable for vegetarians **Contains Gluten, Milk, soya, nuts and peanuts** For a full list of ingredients please go to our help page and download our Aller...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Piece Size",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "9 pieces (6cmx6cm)",
+            "18 pieces (3cmx6cm)"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "753d7e94-ec9b-48f1-b90e-f0ce35838e6b",
+      "name": "Vegan Fruit and Nut Tiffin",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Sweet Treats"
+      ],
+      "price": 7.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Dark Chocolate with Sultanas, Cranberries, Dried Apricot, Dates, Hazelnut and Pistachio. Comes in a Small Box of 8 Small Pieces (6cmx3cm) a Regular Box of 9 Large Pieces (6cmx6cm) or Regular Box of 18 Smaller Pieces (6cmx3cm) **Contains Sulphites, soya, peanuts and Nuts**",
+      "priceVariants": [
+        {
+          "option": "Small Box - 6 Small Pieces",
+          "price": 7.5
+        },
+        {
+          "option": "Regular Box - 9 Large Pieces",
+          "price": 15
+        },
+        {
+          "option": "Regular Box - 18 Small Pieces",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "snapshot:classic-rocky-road",
+      "name": "Classic Rocky Road",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Sweet Treats"
+      ],
+      "price": 15,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "a07d32bf-5950-4b85-b701-4b9ac79f66c2"
+      ],
+      "description": "Dark Chocolate with Biscuit Pieces, Marshmallow and Malteaser, Make up our Chewy, Chocolatey Rocky Road. Can Be Cut Into Either 9 (6cmx6cm) or 18 Pieces (3cmx6cm). Not Suitable for Vegetarians, Contains Pork Gelatine. **Contains Gluten, Milk, Soya, nuts and peanuts** For a ful...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 15
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Size of Pieces",
+          "minSelections": 1,
+          "maxSelections": 1,
+          "options": [
+            "9 Pieces (6cmx6cm)",
+            "18 Small Pieces (3cmx6cm)"
+          ]
+        },
+        {
+          "name": "Gift Wrap",
+          "minSelections": 0,
+          "maxSelections": 1,
+          "options": [
+            "Gift Wrap"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3110813-7bf4-4d18-b2f0-5f39f4e66719",
+      "name": "Gluten Free Sandwich Platter",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Gluten Free Menu"
+      ],
+      "price": 11.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [
+        "9f9fe0ec-3ab2-4b57-81cf-df01ec23c75a"
+      ],
+      "description": "A small selection of Gluten Free sandwiches. For approximately 2/3 people. Choose up to 4 sandwich fillings Remember you can request changes to the sandwich fillings (e.g. No Mayo on the Chicken) and inform us of any further allergies in the special requests box For a full lis...",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 11.5
+        }
+      ],
+      "modifierGroups": [
+        {
+          "name": "Gluten Free Sandwich Options",
+          "minSelections": 1,
+          "maxSelections": 4,
+          "options": [
+            "Chicken Mayo",
+            "Roast Ham",
+            "Coronation Chicken",
+            "Salami, Cheese and Sliced Pickle",
+            "Tuna and Cucumber",
+            "Egg Mayonnaise",
+            "Brie and Cranberry",
+            "Cheddar and Cucumber *Vegetarian*",
+            "Cream Cheese and Cucumber *Vegetarian*",
+            "Bombay Potato *Vegan*",
+            "Sweet Chilli Salad Layers *Vegan*"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ff541b27-7625-433d-a4ef-8cb5e87896e1",
+      "name": "Gluten Free Sausage Rolls",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Gluten Free Menu"
+      ],
+      "price": 7.5,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Small Box of 8 Gluten Free Homemade Sausage Rolls.",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 7.5
+        }
+      ],
+      "modifierGroups": []
+    },
+    {
+      "id": "42fc22f7-59a8-474e-9d3e-ffa0fd8a32f6",
+      "name": "Full Dining Set",
+      "menus": [
+        "Christmas Menu 2026"
+      ],
+      "sections": [
+        "Extras"
+      ],
+      "price": 0.8,
+      "currency": "GBP",
+      "visible": true,
+      "duplicateIds": [],
+      "description": "Kraft paper plate and napkin plus wooden fork, knife and spoon. All 100% compostable or recyclable and sustainably sourced.",
+      "priceVariants": [
+        {
+          "option": "Standard",
+          "price": 0.8
+        }
+      ],
+      "modifierGroups": []
     }
   ]
 }

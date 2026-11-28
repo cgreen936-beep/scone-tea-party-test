@@ -34,13 +34,15 @@ export function loadStorefrontCatalog(): StorefrontCatalog {
 }
 
 const SECTION_ORDER = [
-  "Scones",
   "Sandwich Platters",
   "Grazing Boxes",
-  "Cakes",
   "Savoury Treats",
+  "Cakes",
+  "Cupcakes",
+  "Scones",
   "Sweet Treats",
   "Gluten Free Menu",
+  "Extras",
   "Afternoon Tea",
   "Menu",
 ];
@@ -146,21 +148,30 @@ function itemFromCatalog(raw: WixMenuCatalogItem): MenuItem | null {
   const mock = MOCK_CATALOG.find(
     (item) => item.id === raw.id || item.name.trim().toLowerCase() === raw.name.trim().toLowerCase(),
   );
-  if (mock) {
-    return {
-      ...mock,
-      id: raw.id,
-      name: raw.name,
-      category: raw.sections[0] || mock.category,
-    };
-  }
+  const priceVariants =
+    raw.priceVariants && raw.priceVariants.length > 0
+      ? raw.priceVariants
+          .filter((variant) => Number.isFinite(variant.price))
+          .map((variant) => ({ option: variant.option.trim() || "Standard", price: variant.price }))
+      : [{ option: "Standard", price: raw.price }];
+  if (priceVariants.length === 0) return null;
+  const modifierGroups = (raw.modifierGroups ?? [])
+    .map((group) => ({
+      name: group.name.trim() || "Options",
+      options: group.options.map((option) => option.trim()).filter(Boolean),
+      minSelections: group.minSelections,
+      maxSelections: group.maxSelections,
+    }))
+    .filter((group) => group.options.length > 0);
   return {
     id: raw.id,
     name: raw.name,
     category,
-    description: `${raw.name}, from the ${category} menu.`,
-    dietaryTags: tagsFor(raw.name),
-    priceVariants: [{ option: "Standard", price: raw.price }],
+    description: raw.description?.trim() || mock?.description,
+    dietaryTags: mock?.dietaryTags ?? tagsFor(raw.name),
+    imageUrl: mock?.imageUrl,
+    priceVariants,
+    modifierGroups: modifierGroups.length > 0 ? modifierGroups : undefined,
   };
 }
 

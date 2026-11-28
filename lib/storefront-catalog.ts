@@ -137,7 +137,16 @@ function readModifiers(item: Record<string, unknown>): ModifierGroup[] {
     const options = rawOptions
       .map((option) => (typeof option === "string" ? option.trim() : text(asRecord(option)?.name ?? option)))
       .filter(Boolean);
-    if (options.length > 0) result.push({ name, options });
+    if (options.length === 0) continue;
+    const rule = asRecord(record.rule);
+    const minRaw = Number(record.minSelections ?? rule?.minSelections);
+    const maxRaw = Number(record.maxSelections ?? rule?.maxSelections);
+    result.push({
+      name,
+      options,
+      minSelections: Number.isFinite(minRaw) ? minRaw : undefined,
+      maxSelections: Number.isFinite(maxRaw) ? maxRaw : undefined,
+    });
   }
   return result;
 }

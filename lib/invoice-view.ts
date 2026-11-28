@@ -1,5 +1,5 @@
 import type { CorporateInvoice } from "@/lib/corporate-accounts";
-import type { UnifiedOrder } from "@/lib/mock-data";
+import { modifierChoiceLabel, type UnifiedOrder } from "@/lib/mock-data";
 import { addIsoDays } from "@/lib/uk-date";
 
 export interface InvoiceTerms {
@@ -69,7 +69,9 @@ function unitPrice(line: { name: string; unitPrice: number }, menuPrices: Map<st
 export function orderToInvoice(order: UnifiedOrder, menuPrices: Map<string, number>): InvoiceDocumentModel {
   const lines = order.lineItems.map((line) => {
     const price = Math.round(unitPrice(line, menuPrices) * 100) / 100;
-    const description = [line.name, line.variant].filter(Boolean).join(", ");
+    const variant = line.variant && line.variant !== "Standard" ? line.variant : "";
+    const choices = modifierChoiceLabel(line.modifiers);
+    const description = [line.name, variant, choices].filter(Boolean).join(", ");
     return { description: description || "Catering", quantity: line.quantity, price };
   });
   const billLines = [order.companyName, order.contactName, order.contactEmail, order.contactPhone, order.deliveryAddress]

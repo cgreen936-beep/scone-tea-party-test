@@ -8,18 +8,74 @@ export interface PriceVariant {
   export interface ModifierGroup {
     name: string;
     options: string[];
+    minSelections?: number;
+    maxSelections?: number;
+  }
+
+  export const MODIFIER_CHOICE_JOIN = " | ";
+
+  export function modifierChoiceLimit(group: ModifierGroup): { min: number; max: number } {
+    const max = group.maxSelections && group.maxSelections > 0 ? group.maxSelections : 1;
+    const minRaw = group.minSelections ?? 1;
+    const min = Math.max(0, Math.min(minRaw, max));
+    return { min, max };
+  }
+
+  export function splitModifierChoice(value: string | undefined): string[] {
+    return (value ?? "")
+      .split(MODIFIER_CHOICE_JOIN)
+      .map((part) => part.trim())
+      .filter(Boolean);
+  }
+
+  export function joinModifierChoice(values: string[]): string {
+    return values.join(MODIFIER_CHOICE_JOIN);
+  }
+
+  /** Picks the minimum number of options so a new line already satisfies a required group. */
+  export function defaultModifierMap(groups: ModifierGroup[] | undefined): Record<string, string> {
+    const modifiers: Record<string, string> = {};
+    for (const group of groups ?? []) {
+      const { min } = modifierChoiceLimit(group);
+      const picked = group.options.slice(0, min);
+      if (picked.length > 0) modifiers[group.name] = joinModifierChoice(picked);
+    }
+    return modifiers;
+  }
+
+  export function modifierChoiceLabel(modifiers: Record<string, string> | undefined): string {
+    return Object.entries(modifiers ?? {})
+      .filter(([, value]) => value.trim())
+      .sort(([left], [right]) => left.localeCompare(right, "en-GB"))
+      .map(([name, value]) => `${name}: ${value}`)
+      .join("; ");
+  }
+
+  export function modifierChoiceError(groups: ModifierGroup[] | undefined, modifiers: Record<string, string>): string {
+    for (const group of groups ?? []) {
+      const { min, max } = modifierChoiceLimit(group);
+      const count = splitModifierChoice(modifiers[group.name]).length;
+      if (count < min || count > max) {
+        const span = min === max ? String(min) : `${min} to ${max}`;
+        return `Choose ${span} for ${group.name}.`;
+      }
+    }
+    return "";
   }
 
   export type DietaryTag = "V" | "VE" | "GF";
 
   export const MENU_SECTIONS = [
-    "Afternoon Tea",
-    "Scones",
     "Sandwich Platters",
     "Grazing Boxes",
-    "Cakes",
     "Savoury Treats",
+    "Cakes",
+    "Cupcakes",
+    "Scones",
+    "Sweet Treats",
     "Gluten Free Menu",
+    "Extras",
+    "Afternoon Tea",
   ] as const;
   
   export interface MenuItem {
