@@ -1,0 +1,222 @@
+import { SEED_INVOICES, sellUnitPrice, type CorporateInvoice } from "@/lib/corporate-accounts";
+import type { CorporateSubmission } from "@/lib/corporate-submissions";
+import { historicalOrderTotal, type CorporateAccount, type HistoricalCorporateOrder } from "@/lib/corporate-portal";
+import { companyKey } from "@/lib/client-places";
+import type { MenuItem, UnifiedOrder } from "@/lib/mock-data";
+import type { OrderMark } from "@/lib/corporate-order-marks";
+
+export interface DeskOrderLine {
+  name: string;
+  quantity: number;
+  variant?: string;
+  detail?: string;
+}
+
+export interface DeskCorporateOrder {
+  id: string;
+  origin: "history" | "snapshot" | "saved" | "invoice";
+  companyName: string;
+  contactName: string;
+  deliveryDate: string;
+  deliveryWindow: string;
+  lines: DeskOrderLine[];
+  total: number;
+  pending: boolean;
+  confirmed: boolean;
+  canceled: boolean;
+  payment: "PAID" | "UNPAID";
+  invoice: "not-issued" | "issued" | "reissued";
+  invoiceId: string;
+  reissueCount: number;
+  invoiceNote: string;
+  wixNote: string;
+  canCommit: boolean;
+}
+
+function money(value: number): number {
+  return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
+}
+
+function pricedTotal(
+  catalog: MenuItem[] | undefined,
+  lines: Array<{ catalogItemId: string; name: string; variant?: string; quantity: number; unitPrice: number }>,
+): number {
+  const menu = catalog ?? [];
+  return money(lines.reduce((sum, line) => sum + line.quantity * sellUnitPrice(menu, line), 0));
+}
+
+function mentionsCompany(blob: string, accounts: CorporateAccount[]): boolean {
+  const text = blob.toLowerCase();
+  if (/biocomposit|codeweaver|\bleoni\b/.test(text)) return true;
+  return accounts.some((account) => {
+    const key = companyKey(account.companyName);
+    return key.length > 3 && text.includes(key);
+  });
+}
+
+function seedAssignments(historical: HistoricalCorporateOrder[]): Map<string, CorporateInvoice> {
+  const groups = new Map<string, HistoricalCorporateOrder[]>();
+  for (const order of historical) {
+    const key = companyKey(order.companyName);
+    const list = groups.get(key) ?? [];
+    list.push(order);
+    groups.set(key, list);
+  }
+  for (const list of groups.values()) {
+    list.sort((a, b) => b.deliveryDate.localeCompare(a.deliveryDate) || b.id.localeCompare(a.id));
+  }
+  const assigned = new Map<string, CorporateInvoice>();
+  for (const invoice of SEED_INVOICES) {
+    const list = groups.get(companyKey(invoice.companyName));
+    const target = list?.shift();
+    if (target) assigned.set(target.id, invoice);
+  }
+  return assigned;
+}
+
+function invoiceFromSeed(invoice: CorporateInvoice | undefined, mark: OrderMark | undefined): Pick<DeskCorporateOrder, "payment" | "invoice" | "invoiceId" | "reissueCount" | "invoiceNote"> {
+  const seedKind = !invoice ? "not-issued" : invoice.reissueCount > 0 || invoice.status === "REISSUED" ? "reissued" : "issued";
+  const seedPaid = invoice?.status === "PAID" || Boolean(invoice?.paidDate);
+  const invoiceKind = mark?.invoice ?? seedKind;
+  const payment = mark?.payment ?? (seedPaid ? "PAID" : "UNPAID");
+  const invoiceId = mark?.invoiceId || invoice?.id || "";
+  const reissueCount = mark?.reissueCount ?? invoice?.reissueCount ?? 0;
+  let invoiceNote = "Not issued yet.";
+  if (invoiceKind === "issued") invoiceNote = invoiceId ? `Issued as ${invoiceId}.` : "Issued.";
+  if (invoiceKind === "reissued") invoiceNote = invoiceId ? `Reissued as ${invoiceId}. Reissue ${reissueCount || 1}.` : `Reissued. Reissue ${reissueCount || 1}.`;
+  if (payment === "PAID" && invoice?.paidDate && !mark?.payment) invoiceNote = `${invoiceNote} Paid ${invoice.paidDate}.`;
+  return { payment, invoice: invoiceKind, invoiceId, reissueCount, invoiceNote };
+}
+
+function lineDetail(variant?: string, modifiers?: Record<string, string>): string {
+  const parts = [variant && variant !== "Standard" ? variant : "", modifiers ? Object.entries(modifiers).map(([name, value]) => `${name}: ${value}`).join("; ") : ""].filter(Boolean);
+  return parts.join(", ");
+}
+
+export function buildCorporateDeskOrders(input: {
+  historical: HistoricalCorporateOrder[];
+  orders: UnifiedOrder[];
+  submissions: readonly CorporateSubmission[];
+  accounts: CorporateAccount[];
+  catalog: MenuItem[];
+  marks: Readonly<Record<string, OrderMark>>;
+}): DeskCorporateOrder[] {
+  const assigned = seedAssignments(input.historical);
+  const rows: DeskCorporateOrder[] = [];
+  const seen = new Set<string>();
+
+  for (const entry of input.submissions) {
+    const order = entry.order;
+    seen.add(order.id);
+    const mark = input.marks[order.id];
+    const seeded = invoiceFromSeed(assigned.get(order.id), mark);
+    const total = pricedTotal(input.catalog, order.lineItems);
+    rows.push({
+      id: order.id,
+      origin: "saved",
+      companyName: order.companyName?.trim() || order.contactName,
+      contactName: order.contactName,
+      deliveryDate: order.deliveryDate,
+      deliveryWindow: order.deliveryWindow,
+      lines: order.lineItems.map((line) => ({
+        name: line.name,
+        quantity: line.quantity,
+        variant: line.variant,
+        detail: lineDetail(line.variant, line.modifiers),
+      })),
+      total,
+      pending: entry.review === "submitted",
+      confirmed: entry.review === "confirmed",
+      canceled: false,
+      ...seeded,
+      wixNote: mark?.wixNote || entry.wixHoldNote || (entry.review === "confirmed" ? "Confirmed. Not committed to Wix." : "Waiting to accept. Not committed to Wix."),
+      canCommit: entry.review === "confirmed",
+    });
+  }
+
+  for (const order of input.historical) {
+    if (seen.has(order.id)) continue;
+    seen.add(order.id);
+    const mark = input.marks[order.id];
+    const seeded = invoiceFromSeed(assigned.get(order.id), mark);
+    rows.push({
+      id: order.id,
+      origin: "history",
+      companyName: order.companyName,
+      contactName: order.companyName,
+      deliveryDate: order.deliveryDate,
+      deliveryWindow: "Saved history",
+      lines: order.lineItems.map((line) => ({
+        name: line.name,
+        quantity: line.quantity,
+        variant: line.variant,
+        detail: lineDetail(line.variant, line.modifiers),
+      })),
+      total: money(historicalOrderTotal(order)),
+      pending: false,
+      confirmed: true,
+      canceled: false,
+      ...seeded,
+      wixNote: mark?.wixNote || "Confirmed from saved history. Not committed to Wix.",
+      canCommit: true,
+    });
+  }
+
+  for (const order of input.orders) {
+    if (seen.has(order.id)) continue;
+    const blob = `${order.companyName ?? ""} ${order.contactEmail} ${order.deliveryAddress} ${order.contactName}`;
+    const corporate = order.source === "CORPORATE_PORTAL" || mentionsCompany(blob, input.accounts);
+    if (!corporate) continue;
+    seen.add(order.id);
+    const mark = input.marks[order.id];
+    const seeded = invoiceFromSeed(undefined, mark);
+    const paid = mark?.payment ?? (order.paymentStatus === "PAID" ? "PAID" : "UNPAID");
+    rows.push({
+      id: order.id,
+      origin: "snapshot",
+      companyName: order.companyName?.trim() || order.contactName,
+      contactName: order.contactName,
+      deliveryDate: order.deliveryDate,
+      deliveryWindow: order.deliveryWindow,
+      lines: order.lineItems.map((line) => ({
+        name: line.name,
+        quantity: line.quantity,
+        variant: line.variant,
+        detail: lineDetail(line.variant, line.modifiers),
+      })),
+      total: pricedTotal(input.catalog, order.lineItems),
+      pending: false,
+      confirmed: order.orderStatus !== "CANCELED",
+      canceled: order.orderStatus === "CANCELED",
+      ...seeded,
+      payment: paid,
+      wixNote: mark?.wixNote || "On the saved Wix snapshot. Live Wix was not changed.",
+      canCommit: order.orderStatus !== "CANCELED",
+    });
+  }
+
+  for (const invoice of SEED_INVOICES) {
+    if ([...assigned.values()].some((item) => item.id === invoice.id)) continue;
+    if (seen.has(invoice.id)) continue;
+    const mark = input.marks[invoice.id];
+    const seeded = invoiceFromSeed(invoice, mark);
+    rows.push({
+      id: invoice.id,
+      origin: "invoice",
+      companyName: invoice.companyName,
+      contactName: invoice.email,
+      deliveryDate: invoice.issueDate,
+      deliveryWindow: "Seed invoice",
+      lines: invoice.lines.map((line) => ({ name: line.description, quantity: line.quantity, detail: "" })),
+      total: money(invoice.amount),
+      pending: false,
+      confirmed: true,
+      canceled: false,
+      ...seeded,
+      wixNote: mark?.wixNote || "Seed invoice. Not committed to Wix.",
+      canCommit: false,
+    });
+  }
+
+  return rows.sort((a, b) => b.deliveryDate.localeCompare(a.deliveryDate) || a.companyName.localeCompare(b.companyName, "en-GB"));
+}

@@ -96,6 +96,8 @@ import {
 import { mergeBookedOrders, WIX_SCHEDULE_FROM, WIX_SCHEDULE_UNTIL } from "@/lib/wix-orders";
 import { mergePulledWixOrders, pushCorporateOrderToWix, type ReadonlyPullResult } from "@/lib/wix-guard";
 import { confirmCorporateSubmission, noteCorporateWixHold, saveCorporateSubmission, useCorporateSubmissions } from "@/lib/corporate-submissions";
+import { saveOrderMark } from "@/lib/corporate-order-marks";
+import CorporateOrdersPanel from "./corporate-orders-panel";
 import { normalizeLocalOrder } from "@/lib/wix-order-fields";
 
 type TabId =
@@ -2308,11 +2310,41 @@ export default function OpsDesk({
     setReviewNote(`Order ${order.id} is confirmed for ${formatDate(order.deliveryDate)}. It is on the schedule. Commit to Wix stays locked until you choose it.`);
   }
 
+  function historicalAsOrder(order: HistoricalCorporateOrder): UnifiedOrder {
+    return {
+      id: order.id,
+      source: "CORPORATE_PORTAL",
+      companyName: order.companyName,
+      contactName: order.companyName,
+      contactEmail: "",
+      contactPhone: "",
+      deliveryAddress: "",
+      deliveryDate: order.deliveryDate,
+      deliveryWindow: "Saved history",
+      paymentStatus: "NOT_PAID",
+      fulfillment: "DELIVERY",
+      syncHold: true,
+      lineItems: order.lineItems.map((line) => ({
+        catalogItemId: line.catalogItemId,
+        name: line.name,
+        variant: line.variant,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        modifiers: line.modifiers,
+      })),
+    };
+  }
+
   function commitCorporateOrder(id: string) {
     const entry = corporateSubmissions.find((row) => row.order.id === id);
-    if (!entry || entry.review !== "confirmed") return;
-    const pushed = pushCorporateOrderToWix(entry.order);
-    noteCorporateWixHold(id, pushed.reason);
+    if (entry && entry.review !== "confirmed") return;
+    const booked = orders.find((order) => order.id === id);
+    const historical = historicalOrders.find((order) => order.id === id);
+    const order = entry?.order ?? booked ?? (historical ? historicalAsOrder(historical) : null);
+    if (!order) return;
+    const pushed = pushCorporateOrderToWix(order);
+    if (entry) noteCorporateWixHold(id, pushed.reason);
+    else saveOrderMark(id, { wixNote: pushed.reason });
     setReviewNote(`${pushed.reason} Order ${id} was not sent to Wix.`);
   }
 
@@ -3716,73 +3748,16 @@ export default function OpsDesk({
 
 
         {staff && tab === "corporate-orders" ? (
-          <section className="mt-6" aria-label="Corporate orders">
-            <h2 className="text-xl font-semibold">Corporate orders</h2>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-              Orders submitted from the Corporate Order Portal wait here. Confirm an order before Commit to Wix. Commit stays guarded in this test and does not change the live Wix site.
-            </p>
-            {reviewNote ? (
-              <p role="status" className="mt-3 rounded-md border border-[#b7d7c4] bg-[#f1faf4] px-3 py-2 text-sm text-[#1f6b45]">
-                {reviewNote}
-              </p>
-            ) : null}
-            {corporateSubmissions.length === 0 ? (
-              <p className="mt-4 text-sm text-[#5c5146]">No corporate orders have been submitted yet.</p>
-            ) : (
-              <div className="mt-4 space-y-3">
-                {corporateSubmissions.map((entry) => {
-                  const total = entry.order.lineItems.reduce((sum, line) => sum + line.quantity * (line.unitPrice > 0 ? line.unitPrice : 0), 0);
-                  return (
-                    <article key={entry.order.id} className="rounded-lg border border-[#e4d5c3] bg-white p-4">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <h3 className="text-lg font-semibold">{entry.order.companyName || entry.order.contactName}</h3>
-                          <p className="text-sm text-[#5c5146]">
-                            {`${entry.order.id} · ${formatDate(entry.order.deliveryDate)} · ${entry.order.deliveryWindow}`}
-                          </p>
-                          <p className="text-sm text-[#5c5146]">
-                            {`${entry.order.contactName}${entry.order.poReference ? ` · ${entry.order.poReference}` : ""}`}
-                          </p>
-                        </div>
-                        <p className="text-sm font-semibold">{gbp(total)}</p>
-                      </div>
-                      <ul className="mt-3 space-y-1 text-sm">
-                        {entry.order.lineItems.map((line, index) => (
-                          <li key={`${entry.order.id}-${index}`}>
-                            {`${line.quantity}× ${line.name}`}
-                            {line.variant && line.variant !== "Standard" ? `, ${line.variant}` : ""}
-                            {line.modifiers ? `, ${modifierText(line.modifiers)}` : ""}
-                          </li>
-                        ))}
-                      </ul>
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        {entry.review === "submitted" ? (
-                          <button type="button" className={primaryClass} onClick={() => confirmCorporateOrder(entry.order.id)}>
-                            Confirm order
-                          </button>
-                        ) : (
-                          <p className="text-sm font-semibold text-[#1f6b45]">Confirmed</p>
-                        )}
-                        <button
-                          type="button"
-                          className={secondaryClass}
-                          disabled={entry.review !== "confirmed"}
-                          onClick={() => commitCorporateOrder(entry.order.id)}
-                        >
-                          Commit to Wix
-                        </button>
-                      </div>
-                      <p className="mt-2 text-xs leading-5 text-[#5c5146]">
-                        {entry.review !== "confirmed"
-                          ? "Confirm the order before Commit to Wix."
-                          : entry.wixHoldNote || "Live Wix writes are off. Commit records a hold and does not change the live site."}
-                      </p>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+          <CorporateOrdersPanel
+            historical={historicalOrders}
+            orders={orders}
+            submissions={corporateSubmissions}
+            accounts={accounts}
+            catalog={catalog}
+            reviewNote={reviewNote}
+            onAccept={confirmCorporateOrder}
+            onCommit={commitCorporateOrder}
+          />
         ) : null}
 
         {staff && tab === "home" ? (
