@@ -66,6 +66,7 @@ import { driverSuggestion, settleDayPeople } from "@/lib/day-labour";
 import { addExtraStaff, materializeExtraStaff, removeExtraStaff, setDriverOn, setExtraStaffOn, setSarahOpen, updateExtraStaff, useDayLabour } from "@/lib/day-labour-store";
 import ReceiptScanner, { captureReceipt } from "@/app/receipt-scanner";
 import { AssistantPanel, DashboardHome, GuardianPanel, MarketingPanel, MorrisonsWizard, SiteAdvicePanel, WixAnalyticsCard } from "@/app/staff-panels";
+import CalendarSyncCard, { type CalendarSyncOrder } from "@/app/calendar-sync-card";
 import { addressKey, companyKey, detailsFromOrders, formatAddress, mergeDetails, splitDeliveryAddress, type ClientAddress } from "@/lib/client-places";
 import { companyLabel } from "@/lib/company-seeds";
 import { resolvedCupsBoxType } from "@/lib/cups-direct";
@@ -926,6 +927,24 @@ export default function OpsDesk({
       .map((entry) => entry.order);
     return extra.length > 0 ? [...sessionOrders, ...extra] : sessionOrders;
   }, [corporateSubmissions, sessionOrders]);
+  const calendarSyncOrders = useMemo<CalendarSyncOrder[]>(
+    () =>
+      orders.flatMap((order) => {
+        const clientName = order.companyName?.trim() || order.contactName.trim();
+        if (!order.id || !clientName || !/^\d{4}-\d{2}-\d{2}$/.test(order.deliveryDate) || !order.deliveryWindow.trim()) return [];
+        return [{
+          bookingId: order.id,
+          clientName,
+          deliveryDate: order.deliveryDate,
+          deliveryTime: order.deliveryWindow,
+          lineNote: order.lineItems
+            .map((line) => `${line.quantity} x ${line.name}${line.variant && line.variant !== "Standard" ? ` (${line.variant})` : ""}`)
+            .join("\n"),
+          canceled: order.orderStatus === "CANCELED",
+        }];
+      }),
+    [orders],
+  );
   const [reviewNote, setReviewNote] = useState("");
   const [sectionFilter, setSectionFilter] = useState("All");
   const [menuQuery, setMenuQuery] = useState("");
@@ -3791,6 +3810,7 @@ export default function OpsDesk({
             <div className="mt-4 grid gap-4">
               <GuardianPanel warnings={deskWarnings} orderCount={orders.length} shortStock={shoppingList.filter((item) => item.netToBuy > 0).length} />
               <AssistantPanel todayIso={datesReady ? seededStart : ""} orders={orders} recipes={editableRecipes} catalogue={catalogue} stock={stockOnHand} />
+              <CalendarSyncCard orders={calendarSyncOrders} />
               <WixAnalyticsCard
                 orders={orders}
                 menuPrices={menuPrices}
@@ -3815,6 +3835,9 @@ export default function OpsDesk({
               <h2 className="text-xl font-semibold">Schedules & printouts</h2>
               <div className="mt-3">
                 <SnapshotBadge status={snapshotStatus} />
+              </div>
+              <div className="mt-3">
+                <CalendarSyncCard orders={calendarSyncOrders} />
               </div>
             </div>
 

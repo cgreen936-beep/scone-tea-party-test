@@ -1,24 +1,43 @@
 import { localGuardian, localMarketing, type MarketingDrafts } from "@/lib/marketing-copy";
 import { suggestIngredients, type IngredientIdea } from "@/lib/ingredient-ideas";
+import { geminiConfig, geminiText } from "@/lib/gemini";
 
 export type AssistantTask = "marketing" | "ingredients" | "guardian";
 
-function hasModelKey(): boolean {
+function hasOtherModelKey(): boolean {
   return Boolean(process.env.OPENAI_API_KEY?.trim() || process.env.ANTHROPIC_API_KEY?.trim());
 }
 
 function clean(value: string): string {
-  return value.replace(/[—–]/g, ", ").replace(/\s+/g, " ").trim();
+  return value.replace(/[\u2014\u2013]/g, ", ").replace(/\s+/g, " ").trim();
 }
 
-export async function runDeskAssistant(body: unknown): Promise<{ source: "local" | "llm"; text: string; ideas?: IngredientIdea[]; drafts?: MarketingDrafts; points?: string[] }> {
+function marketingStatus(live: boolean, detail: string): string {
+  const config = geminiConfig();
+  if (live) return config.modelNote ? `Live Gemini is active on ${config.model}. ${config.modelNote}` : `Live Gemini is active on ${config.model}.`;
+  if (!config.active) return "GEMINI_API_KEY is missing or still a placeholder. Live Gemini is off. The local marketing draft is shown.";
+  return `${detail} Live Gemini is off. The local marketing draft is shown.`;
+}
+
+export async function runDeskAssistant(body: unknown): Promise<{ source: "local" | "llm" | "gemini"; gemini: "live" | "fallback"; geminiStatus: string; text: string; ideas?: IngredientIdea[]; drafts?: MarketingDrafts; points?: string[] }> {
   const record = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
   const task = record.task;
   if (task === "ingredients") {
     const name = typeof record.itemName === "string" ? record.itemName.slice(0, 80) : "Menu item";
     const ideas = suggestIngredients(name);
     const rewritten = await rewrite(`Suggest ingredients for ${name}. Reply with JSON {"ideas":[{"name":"","quantity":1,"unit":"g"}]}. Use g, ml, or units. Do not invent a customer.`, ideas);
-    return { source: rewritten ? "llm" : "local", text: rewritten ? "Suggested from the menu name." : "Local suggestion from the menu name. No model key was used.", ideas: rewritten ?? ideas };
+    const live = Boolean(rewritten) && geminiConfig().active;
+    return {
+      source: live ? "gemini" : rewritten ? "llm" : "local",
+      gemini: live ? "live" : "fallback",
+      geminiStatus: live
+        ? marketingStatus(true, "")
+        : rewritten
+          ? "GEMINI_API_KEY is missing or still a placeholder. Another saved model key prepared this suggestion."
+          : marketingStatus(false, "Gemini did not return ingredient ideas."),
+      text: rewritten ? "Suggested from the menu name." : "Local suggestion from the menu name.",
+      ideas: rewritten ?? ideas,
+    };
   }
   if (task === "guardian") {
     const warnings = Array.isArray(record.warnings) ? record.warnings.filter((item): item is string => typeof item === "string").slice(0, 8) : [];
@@ -27,18 +46,39 @@ export async function runDeskAssistant(body: unknown): Promise<{ source: "local"
       orderCount: Number(record.orderCount) || 0,
       shortStock: Number(record.shortStock) || 0,
     });
-    return { source: "local", text: local.paragraphs.join(" "), points: local.points };
+    return {
+      source: "local",
+      gemini: "fallback",
+      geminiStatus: "Guardian checks stay on the desk figures and do not call Gemini.",
+      text: local.paragraphs.join(" "),
+      points: local.points,
+    };
   }
   const menuNames = Array.isArray(record.menuNames) ? record.menuNames.filter((item): item is string => typeof item === "string").slice(0, 8) : [];
   const quietDates = Array.isArray(record.quietDates) ? record.quietDates.filter((item): item is string => typeof item === "string").slice(0, 5) : [];
   const drafts = localMarketing({ menuNames, quietDates });
-  if (!hasModelKey()) return { source: "local", text: drafts.sourceNote, drafts };
   const rewritten = await rewriteMarketing(drafts);
-  return { source: rewritten ? "llm" : "local", text: rewritten ? "Draft tightened with the saved model key." : drafts.sourceNote, drafts: rewritten ?? drafts };
+  if (rewritten) {
+    const live = geminiConfig().active;
+    return {
+      source: live ? "gemini" : "llm",
+      gemini: live ? "live" : "fallback",
+      geminiStatus: live ? marketingStatus(true, "") : "GEMINI_API_KEY is missing or still a placeholder. Another saved model key prepared this draft.",
+      text: rewritten.sourceNote,
+      drafts: rewritten,
+    };
+  }
+  return {
+    source: "local",
+    gemini: "fallback",
+    geminiStatus: marketingStatus(false, "Gemini did not return usable marketing copy."),
+    text: drafts.sourceNote,
+    drafts,
+  };
 }
 
 async function rewrite(prompt: string, fallback: IngredientIdea[]): Promise<IngredientIdea[] | null> {
-  if (!hasModelKey()) return null;
+  if (!geminiConfig().active && !hasOtherModelKey()) return null;
   try {
     const text = await askModel(`${prompt} Keep the reply short.`);
     const parsed = JSON.parse(text) as { ideas?: IngredientIdea[] };
@@ -67,7 +107,7 @@ async function rewriteMarketing(drafts: MarketingDrafts): Promise<MarketingDraft
       facebook: clean(parsed.facebook),
       instagram: clean(parsed.instagram),
       gmail: clean(parsed.gmail),
-      sourceNote: "Draft prepared with the saved model key.",
+      sourceNote: geminiConfig().active ? "Draft prepared with live Gemini." : "Draft prepared with a saved model key.",
     };
   } catch {
     return null;
@@ -75,6 +115,13 @@ async function rewriteMarketing(drafts: MarketingDrafts): Promise<MarketingDraft
 }
 
 async function askModel(prompt: string): Promise<string> {
+  if (geminiConfig().active) {
+    const result = await geminiText(
+      "You write for Scone Tea Party Ltd. Use only the supplied menu facts. Do not invent customers, prices, or contact details. Reply with JSON only. Do not use an em dash or an en dash.",
+      prompt,
+    );
+    if (result.ok) return result.text.replace(/```json|```/g, " ").trim();
+  }
   const openAi = process.env.OPENAI_API_KEY?.trim();
   const anthropic = process.env.ANTHROPIC_API_KEY?.trim();
   if (openAi) {

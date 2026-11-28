@@ -339,9 +339,9 @@ export function MarketingPanel({ menuNames, quietDates }: { menuNames: string[];
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ task: "marketing", menuNames, quietDates }),
       });
-      const payload = (await response.json()) as { drafts?: MarketingDrafts; text?: string };
+      const payload = (await response.json()) as { drafts?: MarketingDrafts; text?: string; geminiStatus?: string };
       if (payload.drafts) setDrafts(payload.drafts);
-      setNote(payload.text ?? local.sourceNote);
+      setNote(payload.geminiStatus || payload.text || local.sourceNote);
     } catch {
       setNote(local.sourceNote);
     }
@@ -498,7 +498,7 @@ export function AssistantPanel({
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("How many orders are in the next 7 days, and what stock is short?");
   const [busy, setBusy] = useState(false);
-  const [reply, setReply] = useState<{ source: "local" | "gemini"; text: string; points: string[] } | null>(null);
+  const [reply, setReply] = useState<{ source: "local" | "gemini"; geminiStatus: string; text: string; points: string[] } | null>(null);
   const payload = {
     todayIso,
     orders: assistantOrders(orders),
@@ -507,7 +507,12 @@ export function AssistantPanel({
     stock,
   };
   const local = localAssistantReply(buildAssistantWeek(payload), question);
-  const shown = reply ?? { source: "local" as const, text: local.text, points: local.points };
+  const shown = reply ?? {
+    source: "local" as const,
+    geminiStatus: "Ask the desk to see whether live Gemini is active. The 7 day figures below are calculated here either way.",
+    text: local.text,
+    points: local.points,
+  };
 
   async function ask() {
     setBusy(true);
@@ -517,15 +522,16 @@ export function AssistantPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question, ...payload }),
       });
-      const body = (await response.json()) as { source?: string; text?: string; points?: string[] };
+      const body = (await response.json()) as { source?: string; geminiStatus?: string; text?: string; points?: string[] };
       const points = Array.isArray(body.points) && body.points.every((point) => typeof point === "string") ? body.points : local.points;
       setReply({
         source: body.source === "gemini" ? "gemini" : "local",
+        geminiStatus: typeof body.geminiStatus === "string" && body.geminiStatus.trim() ? body.geminiStatus : "The assistant did not report a Gemini status. The 7 day figures below are calculated on the desk.",
         text: typeof body.text === "string" && body.text.trim() ? body.text : local.text,
         points,
       });
     } catch {
-      setReply({ source: "local", text: local.text, points: local.points });
+      setReply({ source: "local", geminiStatus: "The assistant could not be reached. The 7 day figures below are calculated on the desk.", text: local.text, points: local.points });
     } finally {
       setBusy(false);
     }
@@ -559,8 +565,8 @@ export function AssistantPanel({
           <button type="button" className={secondaryClass} onClick={() => void ask()} disabled={busy}>
             {busy ? "Checking the desk" : "Ask the desk"}
           </button>
-          <p className="mt-3 text-sm leading-6 text-[#5c5146]">{shown.source === "gemini" ? "Answer from Gemini, using the desk figures." : shown.text}</p>
-          {shown.source === "gemini" ? <p className="mt-2 text-sm leading-6">{shown.text}</p> : null}
+          <p className="mt-3 text-sm font-semibold leading-6 text-[#5c5146]">{shown.geminiStatus}</p>
+          <p className="mt-2 text-sm leading-6">{shown.text}</p>
           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-6">
             {shown.points.map((point) => <li key={point}>{point}</li>)}
           </ul>

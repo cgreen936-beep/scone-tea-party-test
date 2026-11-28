@@ -8,15 +8,16 @@ import {
   type AssistantWeek,
 } from "@/lib/assistant-week";
 import { londonTodayIso } from "@/lib/uk-date";
+import { geminiConfig, geminiFallbackStatus, geminiText } from "@/lib/gemini";
 
 export interface AssistantAnswer {
   source: "local" | "gemini";
+  gemini: "live" | "fallback";
+  geminiStatus: string;
   text: string;
   points: string[];
   week: AssistantWeek;
 }
-
-const MODEL_DEFAULT = "gemini-2.5-flash";
 
 function clean(value: string): string {
   return value.replace(/[\u2014\u2013]/g, ", ").replace(/\s+/g, " ").trim();
@@ -108,11 +109,6 @@ function parseStock(value: unknown): Record<string, number> {
   return stock;
 }
 
-function geminiModel(): string {
-  const configured = process.env.GEMINI_MODEL?.trim() || MODEL_DEFAULT;
-  return /^[a-zA-Z0-9._-]{1,80}$/.test(configured) ? configured : MODEL_DEFAULT;
-}
-
 function weekForPrompt(week: AssistantWeek) {
   return {
     today: week.today,
@@ -142,36 +138,19 @@ function acceptsModelText(text: string, week: AssistantWeek): boolean {
   return true;
 }
 
-async function askGemini(question: string, week: AssistantWeek): Promise<string | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) return null;
-  const model = geminiModel();
-  try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{
-            text: "You answer for Scone Tea Party Ltd using only the supplied 7 day figures. Repeat the order count and any shortage you mention exactly. Do not invent customers, addresses, prices, orders, or stock. Pots have no lids. Sarah is £100 on an open day. Mileage is £0.35 a mile. Active VAT on this desk is £0.00. Do not use an em dash or an en dash. Reply in plain sentences.",
-          }],
-        },
-        contents: [{
-          role: "user",
-          parts: [{ text: `Question: ${question}\n\nFigures:\n${JSON.stringify(weekForPrompt(week))}` }],
-        }],
-        generationConfig: { temperature: 0, maxOutputTokens: 700 },
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) return null;
-    const payload = (await response.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
-    const raw = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join(" ") ?? "";
-    const reply = clean(raw.replace(/```[\s\S]*?```/g, " "));
-    return acceptsModelText(reply, week) ? reply : null;
-  } catch {
-    return null;
+async function askGemini(question: string, week: AssistantWeek): Promise<{ text: string | null; status: string }> {
+  const config = geminiConfig();
+  if (!config.active) return { text: null, status: geminiFallbackStatus("GEMINI_API_KEY is missing or still a placeholder.") };
+  const result = await geminiText(
+    "You answer for Scone Tea Party Ltd using only the supplied 7 day figures. Repeat the order count and any shortage you mention exactly. Do not invent customers, addresses, prices, orders, or stock. Pots have no lids. Sarah is 100 pounds on an open day. Mileage is 0.35 pounds a mile. Active VAT on this desk is 0.00 pounds. Do not use an em dash or an en dash. Reply in plain sentences.",
+    `Question: ${question}\n\nFigures:\n${JSON.stringify(weekForPrompt(week))}`,
+  );
+  if (!result.ok) return { text: null, status: result.status };
+  const reply = clean(result.text.replace(/```[\s\S]*?```/g, " "));
+  if (!acceptsModelText(reply, week)) {
+    return { text: null, status: geminiFallbackStatus("Gemini replied, but it did not keep the desk order count and shortages.") };
   }
+  return { text: reply, status: result.status };
 }
 
 export async function answerAssistant(body: unknown): Promise<AssistantAnswer> {
@@ -187,11 +166,8 @@ export async function answerAssistant(body: unknown): Promise<AssistantAnswer> {
   });
   const local = localAssistantReply(week, question);
   const model = await askGemini(question, week);
-  if (!model) {
-    const note = process.env.GEMINI_API_KEY?.trim()
-      ? "Gemini did not return a usable answer. These figures are calculated on the desk."
-      : "Gemini is not configured. These figures are calculated on the desk.";
-    return { source: "local", text: `${note} ${local.text}`, points: local.points, week };
+  if (!model.text) {
+    return { source: "local", gemini: "fallback", geminiStatus: model.status, text: local.text, points: local.points, week };
   }
-  return { source: "gemini", text: model, points: local.points, week };
+  return { source: "gemini", gemini: "live", geminiStatus: model.status, text: model.text, points: local.points, week };
 }
