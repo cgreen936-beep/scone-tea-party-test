@@ -10,6 +10,7 @@ export interface OrderMark {
   invoice?: "not-issued" | "issued" | "reissued";
   invoiceId?: string;
   reissueCount?: number;
+  dueDate?: string;
   wixNote?: string;
 }
 
@@ -25,6 +26,7 @@ function cleanMark(value: unknown): OrderMark | null {
   if (row.invoice === "not-issued" || row.invoice === "issued" || row.invoice === "reissued") mark.invoice = row.invoice;
   if (typeof row.invoiceId === "string" && row.invoiceId.trim()) mark.invoiceId = row.invoiceId.trim().slice(0, 40);
   if (typeof row.reissueCount === "number" && Number.isFinite(row.reissueCount)) mark.reissueCount = Math.max(0, Math.round(row.reissueCount));
+  if (typeof row.dueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.dueDate)) mark.dueDate = row.dueDate;
   if (typeof row.wixNote === "string" && row.wixNote.trim()) mark.wixNote = row.wixNote.trim().slice(0, 240);
   return Object.keys(mark).length > 0 ? mark : null;
 }
@@ -109,13 +111,14 @@ export function saveOrderMark(id: string, patch: OrderMark) {
   write({ ...current, [key]: { ...current[key], ...patch } });
 }
 
-export function issueOrderMark(id: string, currentInvoice: "not-issued" | "issued" | "reissued", currentCount: number, currentId: string) {
+export function issueOrderMark(id: string, currentInvoice: "not-issued" | "issued" | "reissued", currentCount: number, currentId: string, dueDate: string) {
   const reissue = currentInvoice === "issued" || currentInvoice === "reissued";
   const count = reissue ? currentCount + 1 : 0;
   saveOrderMark(id, {
     invoice: reissue ? "reissued" : "issued",
     invoiceId: currentId || `INV-${id}`.slice(0, 40),
     reissueCount: count,
+    dueDate: /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : undefined,
     payment: reissue ? "UNPAID" : undefined,
   });
 }
