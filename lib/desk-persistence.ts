@@ -11,6 +11,10 @@ export interface DeskEdits {
   catalogueCosts: Record<string, number>;
   recipes: EditableRecipe[] | null;
   completed: Record<string, true>;
+  /** Order ids whose boxes, pots, and ingredients have already been taken off stock. */
+  stockSettled: Record<string, true>;
+  /** Dates whose 19:00 London settlement has already run. */
+  settledDate: Record<string, true>;
 }
 
 const EMPTY: DeskEdits = {
@@ -18,6 +22,8 @@ const EMPTY: DeskEdits = {
   catalogueCosts: {},
   recipes: null,
   completed: {},
+  stockSettled: {},
+  settledDate: {},
 };
 
 const SEEDED_VIEW: DeskEdits = {
@@ -25,6 +31,8 @@ const SEEDED_VIEW: DeskEdits = {
   catalogueCosts: {},
   recipes: null,
   completed: {},
+  stockSettled: {},
+  settledDate: {},
 };
 
 let presented: DeskEdits = SEEDED_VIEW;
@@ -35,7 +43,9 @@ function present(stored: DeskEdits): DeskEdits {
     stored.recipes === null &&
     Object.keys(stored.catalogueCosts).length === 0 &&
     Object.keys(stored.completed).length === 0 &&
-    Object.keys(stored.stock).length === 0;
+    Object.keys(stored.stock).length === 0 &&
+    Object.keys(stored.stockSettled).length === 0 &&
+    Object.keys(stored.settledDate).length === 0;
   if (untouched) return SEEDED_VIEW;
   const next: DeskEdits = { ...stored, stock: { ...SEEDED_BOX_STOCK, ...stored.stock } };
   const raw = JSON.stringify(next);
@@ -60,10 +70,14 @@ function numberRecord(value: unknown): Record<string, number> {
 }
 
 function completedRecord(value: unknown): Record<string, true> {
+  return flagRecord(value, (key) => key.trim().length > 0);
+}
+
+function flagRecord(value: unknown, acceptKey: (key: string) => boolean): Record<string, true> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const next: Record<string, true> = {};
   for (const [key, flag] of Object.entries(value)) {
-    if (flag === true && key.trim()) next[key] = true;
+    if (flag === true && acceptKey(key)) next[key] = true;
   }
   return next;
 }
@@ -104,6 +118,8 @@ function readStored(): DeskEdits {
       catalogueCosts: numberRecord(row.catalogueCosts),
       recipes: recipeList(row.recipes),
       completed: completedRecord(row.completed),
+      stockSettled: flagRecord(row.stockSettled, (key) => key.trim().length > 0),
+      settledDate: flagRecord(row.settledDate, (key) => /^\d{4}-\d{2}-\d{2}$/.test(key)),
     };
     return cached;
   } catch {
@@ -160,7 +176,10 @@ export function getDeskEdits(): DeskEdits {
 }
 
 export function updateDeskEdits(updater: (current: DeskEdits) => DeskEdits) {
-  write(updater(present(readStored())));
+  const current = present(readStored());
+  const next = updater(current);
+  if (next === current) return;
+  write(next);
 }
 
 export function mergeSavedRecipes(seed: EditableRecipe[], saved: EditableRecipe[] | null): EditableRecipe[] {

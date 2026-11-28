@@ -4,5 +4,4 @@ export const SEEDED_BOX_STOCK: Record<string, number> = {
   "Cups Direct box size 2|Cups Direct box size 2": 48,
   "Cups Direct box size 3|Cups Direct box size 3": 36,
   "Cups Direct box size 4|Cups Direct box size 4": 35,
-  "Cups Direct box size 5|Cups Direct box size 5": 26,
 };

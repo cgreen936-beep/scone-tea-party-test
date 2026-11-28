@@ -30,7 +30,7 @@ function inclusiveVat(gross: number): { net: number; vat: number } {
   return { net, vat: pence(Math.max(0, gross) - net) };
 }
 
-export default function OverheadsPanel() {
+export default function OverheadsPanel({ adviseVat = false }: { adviseVat?: boolean }) {
   const books = useBusinessBooks();
   const overheads = books.overheads;
   const extras = books.extras;
@@ -114,9 +114,9 @@ export default function OverheadsPanel() {
   return (
     <section className="mt-6 space-y-6" role="tabpanel" aria-label="Overheads and variable costs">
       <div>
-        <h2 className="text-xl font-semibold">Overheads and variable costs</h2>
+        <h2 className="text-xl font-semibold">Overheads & variable costs</h2>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-          Monthly overheads and extra spending sit outside the order calculator. Ingredient lines, Cups Direct boxes, pots, and oven electricity stay on the menu items and the schedule. Business Overview reads these same rows. VAT on these figures is £0.00.
+          Monthly overheads and extra spending sit outside the order calculator. Ingredient lines, Cups Direct boxes, pots, and oven electricity stay on the menu items and the schedule. Business Overview reads these same rows.{adviseVat ? " VAT on these figures is £0.00." : ""}
         </p>
       </div>
 
@@ -213,7 +213,7 @@ export default function OverheadsPanel() {
           <div>
             <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Fixed monthly total</dt>
             <dd className="text-xl font-semibold">{gbp(monthlyTotal)}</dd>
-            <p className="text-sm text-[#5c5146]">VAT £0.00</p>
+            {adviseVat ? <p className="text-sm text-[#5c5146]">VAT £0.00</p> : null}
           </div>
           <div>
             <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Per week</dt>
@@ -309,12 +309,12 @@ export default function OverheadsPanel() {
           <div>
             <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">All extra costs</dt>
             <dd className="text-xl font-semibold">{gbp(extraTotal)}</dd>
-            <p className="text-sm text-[#5c5146]">{`${extras.length} entr${extras.length === 1 ? "y" : "ies"} · VAT £0.00`}</p>
+            <p className="text-sm text-[#5c5146]">{`${extras.length} entr${extras.length === 1 ? "y" : "ies"}${adviseVat ? " · VAT £0.00" : ""}`}</p>
           </div>
           <div>
             <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Matching this search</dt>
             <dd className="text-xl font-semibold">{gbp(filteredTotal)}</dd>
-            <p className="text-sm text-[#5c5146]">{`${filteredExtras.length} shown · VAT £0.00`}</p>
+            <p className="text-sm text-[#5c5146]">{`${filteredExtras.length} shown${adviseVat ? " · VAT £0.00" : ""}`}</p>
           </div>
         </dl>
         {filteredExtras.length === 0 ? (
@@ -413,6 +413,7 @@ export default function OverheadsPanel() {
         )}
       </section>
 
+      {adviseVat ? (
       <div
         className="rounded-md border border-[#e4d5c3] bg-[#f3f0ea] p-3 text-[#8a8178]"
         style={{ opacity: 0.72, backgroundColor: "#f3f0ea", color: "#8a8178" }}
@@ -432,6 +433,7 @@ export default function OverheadsPanel() {
           </div>
         </dl>
       </div>
+      ) : null}
     </section>
   );
 }

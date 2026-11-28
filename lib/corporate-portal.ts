@@ -1,3 +1,4 @@
+import { companyKey } from "@/lib/client-places";
 import { MOCK_CATALOG, type MenuItem, type PriceVariant } from "@/lib/mock-data";
 
 export const CORPORATE_COMPANIES = ["Biocomposits", "Leoni", "Codeweavers"] as const;
@@ -8,9 +9,15 @@ export const LOCAL_PORTAL_USERNAME = "admin";
 export const LOCAL_PORTAL_PASSWORD = "12345678";
 
 export interface CorporateAccount {
-  companyName: CorporateCompany;
+  companyName: string;
   username: string;
   password: string;
+  contactName?: string;
+  contactFirstName?: string;
+  contactLastName?: string;
+  email?: string;
+  area?: string;
+  postcode?: string;
 }
 
 export interface HistoricalOrderLine {
@@ -68,11 +75,16 @@ export interface MenuTemplatePick {
   portion: string;
 }
 
+export const MENU_SIZE_BRACKETS = [10, 20, 30, 50] as const;
+
+export type MenuSizeBracket = (typeof MENU_SIZE_BRACKETS)[number];
+
 export interface MenuTemplate {
   id: MenuTierId;
   label: string;
   blurb: string;
   picks: MenuTemplatePick[];
+  sizes: Record<MenuSizeBracket, MenuTemplatePick[]>;
 }
 
 export interface MenuTierOption {
@@ -83,6 +95,7 @@ export interface MenuTierOption {
   total: number;
   perPerson: number;
   comparison: string;
+  adjustment: string;
 }
 
 export interface TieredMenuPlan {
@@ -90,6 +103,7 @@ export interface TieredMenuPlan {
   pastPerPerson: number;
   pastOrderCount: number;
   pastLabel: string;
+  suggestionSize: MenuSizeBracket;
   tiers: MenuTierOption[];
 }
 
@@ -404,7 +418,7 @@ export function findCorporateAccount(
   username: string,
   password: string,
 ): CorporateAccount | null {
-  const account = accounts.find((entry) => entry.companyName === companyName);
+  const account = accounts.find((entry) => companyKey(entry.companyName) === companyKey(companyName));
   if (!account) return null;
   if (account.username !== username.trim() || account.password !== password) return null;
   return account;
@@ -414,7 +428,7 @@ export const RECENT_PAST_ORDER_COUNT = 4;
 
 export function pastOrdersFor(companyName: string, orders: HistoricalCorporateOrder[]): HistoricalCorporateOrder[] {
   return orders
-    .filter((order) => order.companyName === companyName && order.status === "HISTORICAL_DELIVERED")
+    .filter((order) => companyKey(order.companyName) === companyKey(companyName) && order.status === "HISTORICAL_DELIVERED")
     .sort(
       (a, b) =>
         b.bookedDate.localeCompare(a.bookedDate) ||
@@ -538,7 +552,36 @@ export function suggestMenu(
   };
 }
 
-export const DEFAULT_MENU_TEMPLATES: MenuTemplate[] = [
+function copyPicks(picks: MenuTemplatePick[]): MenuTemplatePick[] {
+  return picks.map((pick) => ({ ...pick }));
+}
+
+function withSizes(tier: Omit<MenuTemplate, "sizes">): MenuTemplate {
+  return {
+    ...tier,
+    sizes: {
+      10: copyPicks(tier.picks),
+      20: copyPicks(tier.picks),
+      30: copyPicks(tier.picks),
+      50: copyPicks(tier.picks),
+    },
+  };
+}
+
+export function nearestMenuSize(headcount: number): MenuSizeBracket {
+  let best: MenuSizeBracket = 20;
+  let distance = Number.POSITIVE_INFINITY;
+  for (const size of MENU_SIZE_BRACKETS) {
+    const gap = Math.abs(size - headcount);
+    if (gap < distance) {
+      distance = gap;
+      best = size;
+    }
+  }
+  return best;
+}
+
+export const DEFAULT_MENU_TEMPLATES: MenuTemplate[] = ([
   {
     id: "basic",
     label: "Basic",
@@ -575,7 +618,7 @@ export const DEFAULT_MENU_TEMPLATES: MenuTemplate[] = [
       { name: "Orange Crunch Tiffin", covers: 12, portion: "one piece of tiffin each" },
     ],
   },
-];
+] satisfies Array<Omit<MenuTemplate, "sizes">>).map(withSizes);
 
 function moneyPounds(value: number): number {
   return Math.round(value * 100) / 100;
@@ -623,6 +666,7 @@ export function buildMenuTiers(
   templates?: MenuTemplate[] | null,
 ): TieredMenuPlan {
   const headcount = clampHeadcount(requestedHeadcount);
+  const suggestionSize = nearestMenuSize(headcount);
   const history = orders.filter((order) => order.status === "HISTORICAL_DELIVERED");
   let spend = 0;
   let people = 0;
@@ -637,8 +681,9 @@ export function buildMenuTiers(
       : "Based on your previous orders (no delivered orders yet)";
 
   const tiers: MenuTierOption[] = (templates && templates.length > 0 ? templates : DEFAULT_MENU_TEMPLATES).map((tier) => {
+    const picks = tier.sizes?.[suggestionSize] ?? tier.picks;
     const lines: SuggestedLine[] = [];
-    for (const pick of tier.picks) {
+    for (const pick of picks) {
       const item = findCatalogItem(catalog, pick.name);
       if (!item) continue;
       const variant = lowestVariant(item);
@@ -652,27 +697,137 @@ export function buildMenuTiers(
         quantity,
         unitPrice: variant.price,
         modifiers: defaultModifiers(item),
-        reason: `${pick.portion}. One ${item.name} covers about ${pick.covers} people, so ${headcount} people need ${quantity}.`,
+        reason: `${pick.portion}. Sarah's ${suggestionSize}-person ${tier.label} suggestion covers about ${pick.covers} people each, so ${headcount} people start at ${quantity}.`,
       });
     }
-    const total = moneyPounds(lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0));
+    const adjusted = weightTowardPastOrders(lines, picks, history, headcount, catalog, tier.label);
+    const total = moneyPounds(adjusted.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0));
     const perPerson = headcount > 0 ? moneyPounds(total / headcount) : 0;
     return {
       id: tier.id,
       label: tier.label,
       blurb: tier.blurb,
-      lines,
+      lines: adjusted.lines,
       total,
       perPerson,
       comparison: tierComparison(perPerson, pastPerPerson),
+      adjustment: adjusted.note,
     };
   });
 
   return {
     headcount,
+    suggestionSize,
     pastPerPerson,
     pastOrderCount: history.length,
     pastLabel,
     tiers,
   };
+}
+
+function coversForName(name: string, picks: MenuTemplatePick[]): number | null {
+  const key = name.trim().toLowerCase();
+  const pick = picks.find((entry) => entry.name.trim().toLowerCase() === key);
+  if (pick) return pick.covers;
+  for (const tier of DEFAULT_MENU_TEMPLATES) {
+    const known = tier.picks.find((entry) => entry.name.trim().toLowerCase() === key);
+    if (known) return known.covers;
+  }
+  return null;
+}
+
+function weightTowardPastOrders(
+  lines: SuggestedLine[],
+  picks: MenuTemplatePick[],
+  history: HistoricalCorporateOrder[],
+  headcount: number,
+  catalog: MenuItem[],
+  tierLabel: string,
+): { lines: SuggestedLine[]; note: string } {
+  if (history.length === 0) return { lines, note: "" };
+  const stats = new Map<string, { orders: number; perPerson: number; name: string; sample: HistoricalOrderLine }>();
+  const orderBuffers: number[] = [];
+  for (const order of history) {
+    const people = order.headcount > 0 ? order.headcount : 1;
+    const seen = new Set<string>();
+    const ratios: number[] = [];
+    for (const line of order.lineItems) {
+      const key = line.name.trim().toLowerCase();
+      const current = stats.get(key) ?? { orders: 0, perPerson: 0, name: line.name, sample: line };
+      if (!seen.has(key)) {
+        current.orders += 1;
+        seen.add(key);
+      }
+      current.perPerson += line.quantity / people;
+      stats.set(key, current);
+      const covers = coversForName(line.name, picks);
+      if (covers) {
+        const baseline = Math.max(1, Math.ceil(people / covers));
+        ratios.push(line.quantity / baseline);
+      }
+    }
+    if (ratios.length > 0) orderBuffers.push(ratios.reduce((sum, ratio) => sum + ratio, 0) / ratios.length);
+  }
+  const notes: string[] = [];
+  const next = lines.map((line) => ({ ...line }));
+  const hotOrders = orderBuffers.filter((ratio) => ratio >= 1.12).length;
+  if (orderBuffers.length >= 2 && hotOrders / orderBuffers.length >= 0.5) {
+    const ratio = orderBuffers.reduce((sum, value) => sum + value, 0) / orderBuffers.length;
+    const consistency = hotOrders / orderBuffers.length;
+    const blend = Math.min(1, 0.35 + 0.65 * consistency);
+    const factor = 1 + Math.max(0, ratio - 1) * blend;
+    const percent = Math.round((ratio - 1) * 100);
+    for (const line of next) {
+      const scaled = Math.min(99, Math.max(line.quantity, Math.round(line.quantity * factor)));
+      if (scaled <= line.quantity) continue;
+      notes.push(`${line.name} ${line.quantity} to ${scaled}`);
+      line.quantity = scaled;
+      line.reason = `${line.reason} Past orders run about ${percent}% above Sarah's portions on ${hotOrders} of ${orderBuffers.length} orders, so this quantity was raised.`;
+    }
+  }
+  for (const line of next) {
+    const stat = stats.get(line.name.trim().toLowerCase());
+    if (!stat) continue;
+    const consistency = stat.orders / history.length;
+    if (stat.orders < 2 || consistency < 0.5) continue;
+    const clientPerPerson = stat.perPerson / stat.orders;
+    const sarahPerPerson = headcount > 0 ? line.quantity / headcount : 0;
+    if (sarahPerPerson <= 0) continue;
+    const ratio = clientPerPerson / sarahPerPerson;
+    if (ratio < 1.12) continue;
+    const blend = Math.min(1, 0.35 + 0.65 * consistency);
+    const scaled = Math.min(99, Math.max(line.quantity, Math.round(line.quantity * (1 + (ratio - 1) * blend))));
+    if (scaled <= line.quantity) continue;
+    const percent = Math.round((ratio - 1) * 100);
+    notes.push(`${line.name} ${line.quantity} to ${scaled}`);
+    line.quantity = scaled;
+    line.reason = `${line.reason} This item itself averages about ${percent}% above the current quantity on ${stat.orders} of ${history.length} orders, so it was raised again.`;
+  }
+  for (const [key, stat] of stats) {
+    if (next.some((line) => line.name.trim().toLowerCase() === key)) continue;
+    const consistency = stat.orders / history.length;
+    if (stat.orders < 2 || consistency < 0.45) continue;
+    const item = findCatalogItem(catalog, stat.name);
+    if (!item) continue;
+    const variant = lowestVariant(item);
+    const quantity = Math.min(99, Math.max(1, Math.round((stat.perPerson / stat.orders) * headcount * Math.min(1, consistency + 0.2))));
+    next.push({
+      catalogItemId: item.id,
+      name: item.name,
+      category: item.category,
+      imageUrl: item.imageUrl,
+      variant: variant.option,
+      quantity,
+      unitPrice: variant.price,
+      modifiers: stat.sample.modifiers ?? defaultModifiers(item),
+      reason: `Sarah's ${tierLabel} list does not include this. It was on ${stat.orders} of ${history.length} past orders, so it was added beside her suggestion.`,
+    });
+    notes.push(`${stat.name} added`);
+  }
+  const hidden = Math.max(0, notes.length - 4);
+  const note =
+    notes.length > 0
+      ? `Past orders shifted this suggestion: ${notes.slice(0, 4).join("; ")}${hidden > 0 ? `; ${hidden} more` : ""}.`
+      : "";
+  return { lines: next, note };
 }

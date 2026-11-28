@@ -10,6 +10,8 @@ import {
   batchGroupNote,
   categoryPartnerChoice,
   CUPS_DIRECT_BOX_SIZES,
+  POT_SIZES,
+  potUnitCostFor,
   DEFAULT_LABOUR_HOURLY_RATE,
   defaultCupsBoxSize,
   defaultPrepMinutes,
@@ -27,19 +29,30 @@ import {
   type EditableRecipe,
   type EnteredUnit,
   type OvenBatchGroupId,
+  type PotSize,
   type RecipeLine,
 } from "@/lib/costing";
 import type { UnifiedOrder } from "@/lib/mock-data";
+import { resolvedCupsBoxType } from "@/lib/cups-direct";
+import { ideasFor, useIngredientIdeas } from "@/lib/ingredient-idea-store";
 import { setSarahConfirmed, useSarahConfirmations } from "@/lib/sarah-confirmations";
 import { addIsoDays } from "@/lib/uk-date";
-import { DEFAULT_MENU_TEMPLATES, type MenuTemplate } from "@/lib/corporate-portal";
+import { DEFAULT_MENU_TEMPLATES, MENU_SIZE_BRACKETS, type MenuSizeBracket, type MenuTemplate } from "@/lib/corporate-portal";
 import { resetMenuTemplates, saveMenuTemplates, useMenuTemplates } from "@/lib/menu-templates";
+import { nextSavedMenuName, saveSavedMenu, useSavedMenus } from "@/lib/saved-menus";
 import type { WixMenuCatalog, WixMenuCatalogItem } from "@/lib/wix-menu-sync";
 
-const UNITS: EnteredUnit[] = ["g", "kg", "ml", "units"];
+const MEASURES: Array<{ id: EnteredUnit; label: string }> = [
+  { id: "g", label: "grams" },
+  { id: "ml", label: "millilitres" },
+  { id: "units", label: "units" },
+];
 
 const controlClass =
   "w-full rounded-md border border-[#e4d5c3] bg-white px-3 py-2 text-sm text-[#2c241c] shadow-sm outline-none focus:border-[#7d3044] focus:ring-2 focus:ring-[#7d3044]/30";
+
+const primaryClass =
+  "inline-flex items-center justify-center gap-2 rounded-md bg-[#7d3044] px-4 py-2 text-sm font-semibold text-white hover:bg-[#682736]";
 
 const secondaryClass =
   "inline-flex items-center justify-center gap-2 rounded-md border border-[#c4a574] bg-white px-3 py-2 text-sm font-semibold text-[#2c241c] hover:bg-[#faf6ef]";
@@ -121,12 +134,12 @@ export default function MenuItemsPanel({
   const [section, setSection] = useState("All");
   const [confirmation, setConfirmation] = useState<"all" | "confirmed" | "unconfirmed">("all");
   const confirmations = useSarahConfirmations();
+  const ideaSaved = useIngredientIdeas();
   const [selectedId, setSelectedId] = useState(catalog.items.find((item) => item.visible)?.id ?? catalog.items[0]?.id ?? "");
   const [ingredientQuery, setIngredientQuery] = useState("");
   const [ingredientQty, setIngredientQty] = useState("1");
   const [ingredientUnit, setIngredientUnit] = useState<EnteredUnit>("g");
-  const savedTemplates = useMenuTemplates();
-  const templates = savedTemplates ?? DEFAULT_MENU_TEMPLATES;
+  const [dismissedSuggestions, setDismissedSuggestions] = useState<Record<string, string[]>>({});
   const [partnerQuery, setPartnerQuery] = useState("");
 
   const filtered = useMemo(() => {
@@ -175,25 +188,23 @@ export default function MenuItemsPanel({
           salePriceOverride: recipe.salePriceOverride,
           ingredientCost,
           boxCost: recipe.boxType.startsWith("cups-")
-            ? (catalogue.find((item) => item.id === `box:${recipe.boxType}`)?.cost ?? 0)
+            ? (catalogue.find((item) => item.id === `box:${resolvedCupsBoxType(recipe.boxType)}`)?.cost ?? 0)
             : 0,
           potCount: recipe.potCount,
-          potUnitCost: recipe.potUnitCost,
-          electricityCost: currentBake?.soloCost ?? 0,
-          prepMinutes: recipe.prepMinutes,
-          labourHourlyRate: recipe.labourHourlyRate,
+          potUnitCost: potUnitCostFor(recipe, catalogue),
           coversUnits: recipe.coversUnits,
         })
       : null;
   const matches = useMemo(() => {
     const needle = ingredientQuery.trim().toLowerCase();
-    if (!needle) return catalogue.slice(0, 8);
+    if (!needle) return [];
     return catalogue
+      .filter((item) => !item.id.startsWith("box:") && !item.id.startsWith("pot:"))
       .filter((item) => `${item.name} ${item.supplier} ${item.packLabel}`.toLowerCase().includes(needle))
-      .slice(0, 8);
+      .slice(0, 3);
   }, [catalogue, ingredientQuery]);
 
-  const boxSize = recipe?.boxType.startsWith("cups-") ? recipe.boxType.slice(5) : "";
+  const boxSize = recipe?.boxType.startsWith("cups-") ? resolvedCupsBoxType(recipe.boxType).slice(5) : "";
   const boxItem = boxSize ? catalogue.find((item) => item.id === `box:${boxesForSize(boxSize)}`) : undefined;
   const boxKey = boxItem ? supplyStockKey(boxItem) : "";
   const boxStock = boxKey ? Math.max(0, stock[boxKey] ?? 0) : 0;
@@ -241,81 +252,87 @@ export default function MenuItemsPanel({
     commit({ ...current, ...patch });
   }
 
-  function addIngredient(item: CatalogueItem) {
+  function addIdea(name: string, quantity: number, unit: string) {
+    const needle = name.trim().toLowerCase();
+    const match = catalogue.find((item) => !item.id.startsWith("box:") && !item.id.startsWith("pot:") && item.name.toLowerCase().includes(needle));
+    const enteredUnit: EnteredUnit = unit === "ml" || unit === "units" || unit === "g" ? unit : "g";
+    if (match) {
+      addIngredient(match, String(quantity || 1), enteredUnit);
+      return;
+    }
+    setIngredientQuery(name);
+    setIngredientQty(String(quantity || 1));
+    setIngredientUnit(enteredUnit);
+  }
+
+  function addIngredient(item: CatalogueItem, enteredRaw?: string, unitRaw?: EnteredUnit) {
     if (!recipe) return;
-    const entered = Number(ingredientQty);
+    const unit = unitRaw ?? ingredientUnit;
+    const entered = Number(enteredRaw ?? ingredientQty);
     if (!Number.isFinite(entered) || entered <= 0) return;
-    const quantity = storedQuantity(entered, ingredientUnit, item.unit);
+    const quantity = storedQuantity(entered, unit, item.unit);
     const existing = recipe.lines.find((line) => line.catalogueId === item.id);
     const lines = existing
       ? recipe.lines.map((line) =>
           line.catalogueId === item.id
-            ? { ...line, quantity: line.quantity + quantity, enteredQuantity: entered, enteredUnit: ingredientUnit }
+            ? { ...line, quantity: line.quantity + quantity, enteredQuantity: entered, enteredUnit: unit }
             : line,
         )
-      : [...recipe.lines, { catalogueId: item.id, quantity, enteredQuantity: entered, enteredUnit: ingredientUnit }];
+      : [...recipe.lines, { catalogueId: item.id, quantity, enteredQuantity: entered, enteredUnit: unit }];
     update({ lines });
   }
 
-  function changeTemplatePick(tierId: MenuTemplate["id"], index: number, name: string) {
-    saveMenuTemplates(
-      templates.map((tier) =>
-        tier.id === tierId
-          ? { ...tier, picks: tier.picks.map((pick, pickIndex) => (pickIndex === index ? { ...pick, name } : pick)) }
-          : tier,
-      ),
-    );
+  function foodTerms(name: string): string[] {
+    const groups: Array<[RegExp, string[]]> = [
+      [/sandwich|baguette|bagel|brioche/, ["bread", "loaf", "butter", "ham", "cheddar", "egg", "mayonnaise", "tuna", "cucumber"]],
+      [/scone/, ["flour", "butter", "milk", "egg", "cream", "jam", "sugar"]],
+      [/cake|traybake|cupcake|tiffin|rocky|biscoff/, ["flour", "butter", "sugar", "egg", "lemon", "cocoa", "icing"]],
+      [/sausage|pinwheel|quiche|pie|scotch|pastry|pigs|roll/, ["sausage", "pastry", "flour", "egg", "cheese", "onion", "butter"]],
+      [/salad|grazing|cheese|deli|crudite/, ["cheese", "cracker", "ham", "grape", "tomato", "chutney"]],
+      [/crisp/, ["crisp"]],
+      [/drumstick|chicken/, ["chicken", "bbq", "garlic", "herb", "oil"]],
+    ];
+    const lower = name.toLowerCase();
+    const terms = groups.filter(([pattern]) => pattern.test(lower)).flatMap(([, words]) => words);
+    return terms.length > 0 ? terms : ["flour", "butter", "egg"];
+  }
+
+  const suggestions = selected && recipe
+    ? catalogue
+        .filter((item) => !item.id.startsWith("box:") && !item.id.startsWith("pot:"))
+        .filter((item) => !recipe.lines.some((line) => line.catalogueId === item.id))
+        .filter((item) => !(dismissedSuggestions[selected.id] ?? []).includes(item.id))
+        .map((item) => ({
+          item,
+          score: foodTerms(selected.name).reduce((sum, term) => sum + (item.name.toLowerCase().includes(term) ? 1 : 0), 0),
+        }))
+        .filter((row) => row.score > 0)
+        .sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name, "en-GB"))
+        .slice(0, 3)
+        .map((row) => row.item)
+    : [];
+  const ideaRows = selected ? ideasFor(ideaSaved, selected.id, selected.name) : [];
+
+  function takeSuggestion(item: CatalogueItem) {
+    if (!selected) return;
+    const unit: EnteredUnit = item.unit === "ml" ? "ml" : item.unit === "units" ? "units" : "g";
+    addIngredient(item, unit === "units" ? "1" : "100", unit);
+    setDismissedSuggestions((current) => ({
+      ...current,
+      [selected.id]: [...(current[selected.id] ?? []), item.id],
+    }));
   }
 
   return (
-    <section className="mt-6 space-y-6" role="tabpanel" aria-label="Website menu items">
+    <section className="mt-6 space-y-6" role="tabpanel" aria-label="Menu items, recipes and costs">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold">Website menu items</h2>
+          <h2 className="text-xl font-semibold">Menu items, recipes & costs</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
             {`Items sold on sconeteaparty.co.uk, kept in the saved menu catalog. This deployment does not contact Wix. Live means visible on the site. Hidden keeps archived lines such as Classic Afternoon Tea off the live list.`}
           </p>
         </div>
       </div>
-      <section className="rounded-lg border border-[#e4d5c3] bg-white p-4" aria-label="Mock menu templates">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-lg font-semibold">Mock menu templates</h3>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-              Basic, Standard, and Deluxe picks for the company portal. Changes stay in this browser and remain after a refresh.
-            </p>
-          </div>
-          <button type="button" className={secondaryClass} onClick={resetMenuTemplates}>
-            Reset templates
-          </button>
-        </div>
-        <div className="mt-4 grid gap-4 lg:grid-cols-3">
-          {templates.map((tier) => (
-            <div key={tier.id}>
-              <h4 className="font-semibold">{tier.label}</h4>
-              <div className="mt-2 space-y-2">
-                {tier.picks.map((pick, index) => (
-                  <label key={`${tier.id}-${index}`} className="block text-sm">
-                    <span className="mb-1 block text-[#5c5146]">{`Pick ${index + 1}`}</span>
-                    <select
-                      className={controlClass}
-                      value={pick.name}
-                      aria-label={`${tier.label} pick ${index + 1}`}
-                      onChange={(event) => changeTemplatePick(tier.id, index, event.target.value)}
-                    >
-                      {catalog.items.map((item) => (
-                        <option key={item.id} value={item.name}>
-                          {item.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
       <CupsDirectBoxes catalogue={catalogue} stock={stock} onChangeCatalogue={onChangeCatalogue} onChangeStock={onChangeStock} />
       <section className="rounded-lg border border-[#e4d5c3] bg-white p-4" aria-label="Baking and electricity">
         <h2 className="text-xl font-semibold">Baking and electricity</h2>
@@ -513,18 +530,17 @@ export default function MenuItemsPanel({
                     ) : null}
                   </div>
                 </div>
-                <p className="text-sm leading-6 text-[#5c5146]">Current VAT is £0.00. Sarah is not VAT-registered, so nothing is taken off this sale price.</p>
               </div>
             ) : null}
             <label className="block max-w-xs text-sm">
-              <span className="mb-1 block font-medium">Box size</span>
+              <span className="mb-1 block font-medium">1. Box size</span>
               <select
                 className={controlClass}
                 value={boxSize}
                 onChange={(event) => update({ boxType: event.target.value ? boxesForSize(event.target.value) : "none" })}
                 aria-label="Cups Direct box size"
               >
-                <option value="">Choose 1–5</option>
+                <option value="">Choose 1 to 4</option>
                 {CUPS_DIRECT_BOX_SIZES.map((size) => (
                   <option key={size} value={size}>Size {size}</option>
                 ))}
@@ -539,7 +555,40 @@ export default function MenuItemsPanel({
                     ? `Cups Direct 2-week deficit: ${selected.name} needs ${boxesNeeded} size ${boxSize} box${boxesNeeded === 1 ? "" : "es"} from ${todayIso} through ${fortnightEnd}, and ${boxStock} ${boxStock === 1 ? "is" : "are"} in stock. That is ${shortfall} short. Order them now — a new Cups Direct delivery will not arrive inside this fortnight.`
                     : `Box stock covers this item through ${fortnightEnd}. ${boxesNeeded} size ${boxSize} box${boxesNeeded === 1 ? "" : "es"} are booked and ${boxStock} ${boxStock === 1 ? "is" : "are"} in stock.`}
             </div>
-            <div className="space-y-3 rounded-md border border-[#eadfce] bg-[#fffaf3] p-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm">
+                <span className="mb-1 block font-medium">2. Pot size</span>
+                <select
+                  className={controlClass}
+                  value={recipe.potSize ?? ""}
+                  aria-label="Pot size"
+                  onChange={(event) => {
+                    const potSize = event.target.value;
+                    update({ potSize: potSize ? (potSize as PotSize) : undefined });
+                  }}
+                >
+                  <option value="">Choose 1 to 4</option>
+                  {POT_SIZES.map((size) => (
+                    <option key={size} value={size}>{`Size ${size}`}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-sm">
+                <span className="mb-1 block font-medium">Qty required</span>
+                <input
+                  className={controlClass}
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={recipe.potCount ?? 0}
+                  aria-label="Pot quantity"
+                  onChange={(event) => update({ potCount: Math.max(0, Math.round(Number(event.target.value) || 0)) })}
+                />
+              </label>
+            </div>
+            <details className="rounded-md border border-[#eadfce] bg-[#fffaf3] px-3 py-2">
+              <summary className="cursor-pointer text-sm font-semibold">Prep and bake</summary>
+            <div className="mt-3 space-y-3">
               <h4 className="text-sm font-semibold">Bake</h4>
               <p className="text-sm leading-6 text-[#5c5146]">{currentBake ? batchGroupNote(currentBake.group) : ""}</p>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -728,46 +777,6 @@ export default function MenuItemsPanel({
                 />
               </label>
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Labour rate (£ per hour, optional)</span>
-                <input
-                  className={controlClass}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={recipe.labourHourlyRate ?? ""}
-                  placeholder="Leave blank to exclude labour"
-                  aria-label="Labour hourly rate"
-                  onChange={(event) => {
-                    const raw = event.target.value;
-                    update({ labourHourlyRate: raw === "" ? undefined : Math.max(0, Number(raw) || 0) });
-                  }}
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">Small pots per item</span>
-                <input
-                  className={controlClass}
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={recipe.potCount ?? 0}
-                  aria-label="Small pot count"
-                  onChange={(event) => update({ potCount: Math.max(0, Math.round(Number(event.target.value) || 0)) })}
-                />
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block font-medium">Price per small pot (£)</span>
-                <input
-                  className={controlClass}
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={recipe.potUnitCost ?? 0.1}
-                  aria-label="Small pot price"
-                  onChange={(event) => update({ potUnitCost: Math.max(0, Number(event.target.value) || 0) })}
-                />
-              </label>
-              <label className="block text-sm">
                 <span className="mb-1 block font-medium">Items this recipe covers</span>
                 <input
                   className={controlClass}
@@ -793,9 +802,10 @@ export default function MenuItemsPanel({
                 />
               </label>
             </div>
+            </details>
             <div>
-              <h4 className="text-sm font-semibold">Ingredients</h4>
-              <p className="mt-1 text-sm text-[#5c5146]">Search the supplies list and add a quantity or weight. Costs update from the pack price.</p>
+              <h4 className="text-sm font-semibold">3. Ingredients required</h4>
+              <p className="mt-1 text-sm text-[#5c5146]">Search returns up to 3 ingredients. Choose grams, millilitres, or units, then enter the quantity.</p>
               <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_7rem_7rem]">
                 <input
                   className={controlClass}
@@ -813,9 +823,9 @@ export default function MenuItemsPanel({
                   onChange={(event) => setIngredientQty(event.target.value)}
                   aria-label="Ingredient quantity"
                 />
-                <select className={controlClass} value={ingredientUnit} onChange={(event) => setIngredientUnit(event.target.value as EnteredUnit)} aria-label="Ingredient unit">
-                  {UNITS.map((unit) => (
-                    <option key={unit} value={unit}>{unit}</option>
+                <select className={controlClass} value={ingredientUnit === "kg" ? "g" : ingredientUnit} onChange={(event) => setIngredientUnit(event.target.value as EnteredUnit)} aria-label="Measurement type">
+                  {MEASURES.map((measure) => (
+                    <option key={measure.id} value={measure.id}>{measure.label}</option>
                   ))}
                 </select>
               </div>
@@ -825,6 +835,30 @@ export default function MenuItemsPanel({
                     <button type="button" className={`${secondaryClass} w-full justify-between`} onClick={() => addIngredient(item)}>
                       <span>{item.name}</span>
                       <span className="text-[#5c5146]">{item.supplier} · add</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <h4 className="mt-4 text-sm font-semibold">Ingredient suggestions</h4>
+              <ul className="mt-2 space-y-1">
+                {suggestions.map((item) => (
+                  <li key={item.id}>
+                    <button type="button" className={`${secondaryClass} w-full justify-between`} onClick={() => takeSuggestion(item)}>
+                      <span>{item.name}</span>
+                      <span className="text-[#5c5146]">Add</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {suggestions.length === 0 ? <p className="mt-1 text-sm text-[#5c5146]">No further suggestions for this food.</p> : null}
+              <h4 className="mt-4 text-sm font-semibold">Ideas for this item</h4>
+              <p className="mt-1 text-sm text-[#5c5146]">These follow the menu item. Add puts a matching supply on the recipe, or fills the search when the supply list has no match.</p>
+              <ul className="mt-2 space-y-1">
+                {ideaRows.map((idea) => (
+                  <li key={`${idea.name}-${idea.unit}`}>
+                    <button type="button" className={`${secondaryClass} w-full justify-between`} onClick={() => addIdea(idea.name, idea.quantity, idea.unit)}>
+                      <span>{idea.name}</span>
+                      <span className="text-[#5c5146]">{`${idea.quantity} ${idea.unit}`}</span>
                     </button>
                   </li>
                 ))}
@@ -879,7 +913,7 @@ export default function MenuItemsPanel({
             </div>
             {profit ? (
               <div className="space-y-3">
-                <p className="text-sm font-medium text-[#2c241c]">Current figures, £0.00 VAT</p>
+                <p className="text-sm font-medium text-[#2c241c]">Current figures</p>
                 <dl className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Ingredients cost</dt>
@@ -892,23 +926,7 @@ export default function MenuItemsPanel({
                   <div>
                     <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Pots</dt>
                     <dd className="text-xl font-semibold">{gbp(profit.potCost)}</dd>
-                    <p className="text-sm text-[#5c5146]">{`${profit.potCount} × small pots @ ${gbp(profit.potUnitCost)} = ${gbp(profit.potCost)}`}</p>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Electricity</dt>
-                    <dd className="text-xl font-semibold">{gbp(profit.electricityCost)}</dd>
-                    <p className="text-sm text-[#5c5146]">
-                      {currentBake?.baked
-                        ? currentBake.preBakeMinutes > 0
-                          ? `One oven for this item alone is ${gbp(currentBake.soloCost)}, including the ${currentBake.preBakeMinutes}-minute pre-bake and the ${currentBake.minutes}-minute bake. Full draw for the same time is ${gbp(ovenProfileCost(currentBake.preBakeMinutes, currentBake.minutes, bakeSettings, 1))}. On an order, a shared bake is split by tray and the pre-bake stays in full on the quiche.`
-                          : `One oven at this duty cycle is ${gbp(currentBake.soloCost)}. Full draw for the same bake is ${gbp(fullDrawElectricityPounds(currentBake.minutes, bakeSettings))}. On an order, a shared oven is split across the trays in that batch. A separate oven is charged in full.`
-                        : "This item is not baked, so electricity on this card is £0.00."}
-                    </p>
-                  </div>
-                  <div>
-                    <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Labour</dt>
-                    <dd className="text-xl font-semibold">{gbp(profit.labourCost)}</dd>
-                    <p className="text-sm text-[#5c5146]">{`${recipe.prepMinutes ?? 0} min at ${gbp(recipe.labourHourlyRate ?? 0)} an hour. Labour stays at 0% VAT.`}</p>
+                    <p className="text-sm text-[#5c5146]">{`${profit.potCount} × pot size ${recipe.potSize ?? "1"} @ ${gbp(profit.potUnitCost)} = ${gbp(profit.potCost)}`}</p>
                   </div>
                   <div>
                     <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Total direct cost</dt>
@@ -928,40 +946,13 @@ export default function MenuItemsPanel({
                   </div>
                 </dl>
                 <p className="text-sm leading-6 text-[#5c5146]">
-                  {boxSize
-                    ? `Cups Direct box size ${boxSize} is ${gbp(profit.boxCost)} each. VAT on this card is £0.00.`
-                    : "Choose a Cups Direct box size from 1 to 5. The box cost stays £0.00 until then, and VAT on this card is £0.00."}
+                  No labour cost is added to this item. Sarah is £100 on each open day in the daily profit, with extra staff and a delivery driver added there.
                 </p>
-                <div
-                  className="rounded-md border border-[#e4d5c3] bg-[#f3f0ea] p-3 text-[#8a8178]"
-                  style={{ opacity: 0.72, backgroundColor: "#f3f0ea", color: "#8a8178" }}
-                >
-                  <p className="text-xs font-semibold tracking-wide uppercase">If VAT registered — 20% VAT applied</p>
-                  <p className="mt-1 text-sm leading-6">
-                    Preview only. Sarah is not VAT-registered, so this 20% figure is not live tax.
-                  </p>
-                  <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide uppercase">Illustrative 20% VAT</dt>
-                      <dd className="text-lg font-semibold">{gbp(profit.registeredVatAmount)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide uppercase">Sale price after VAT</dt>
-                      <dd className="text-lg font-semibold">{gbp(profit.registeredNetSale)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide uppercase">Profit</dt>
-                      <dd className="text-lg font-semibold">{gbp(profit.registeredProfit)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide uppercase">Margin</dt>
-                      <dd className="text-lg font-semibold">{`${profit.registeredMarginPercent}%`}</dd>
-                    </div>
-                  </dl>
-                  <p className="mt-2 text-sm leading-6">
-                    {`The 20% is worked out of the ${gbp(profit.salePrice)} sale price. Labour and raw ingredients stay at 0% VAT, so their cost is unchanged. Current profit ${gbp(profit.profit)} would become ${gbp(profit.registeredProfit)}.`}
-                  </p>
-                </div>
+                <p className="text-sm leading-6 text-[#5c5146]">
+                  {boxSize
+                    ? `Cups Direct size ${boxSize} is ${gbp(profit.boxCost)} for the box and lid.`
+                    : "Choose a Cups Direct size from 1 to 4. The box and lid cost stays £0.00 until then."}
+                </p>
               </div>
             ) : null}
           </div>
@@ -969,6 +960,139 @@ export default function MenuItemsPanel({
           <p className="text-sm text-[#5c5146]">Choose a website item.</p>
         )}
       </div>
+    </section>
+  );
+}
+
+export function MenuTemplateEditor({ catalog }: { catalog: WixMenuCatalog }) {
+  const savedTemplates = useMenuTemplates();
+  const templates = savedTemplates ?? DEFAULT_MENU_TEMPLATES;
+  const savedMenus = useSavedMenus();
+  const [size, setSize] = useState<MenuSizeBracket>(20);
+  const [savedNote, setSavedNote] = useState("");
+
+  function changePick(tierId: MenuTemplate["id"], index: number, name: string) {
+    saveMenuTemplates(
+      templates.map((tier) => {
+        if (tier.id !== tierId) return tier;
+        const picks = (tier.sizes[size] ?? tier.picks).map((pick, pickIndex) =>
+          pickIndex === index ? { ...pick, name } : pick,
+        );
+        return {
+          ...tier,
+          picks: size === 20 ? picks : tier.picks,
+          sizes: { ...tier.sizes, [size]: picks },
+        };
+      }),
+    );
+  }
+
+  function writePicks(tierId: MenuTemplate["id"], picks: MenuTemplate["picks"]) {
+    saveMenuTemplates(
+      templates.map((tier) => {
+        if (tier.id !== tierId) return tier;
+        return {
+          ...tier,
+          picks: size === 20 ? picks : tier.picks,
+          sizes: { ...tier.sizes, [size]: picks },
+        };
+      }),
+    );
+  }
+
+  function addPick(tierId: MenuTemplate["id"]) {
+    const tier = templates.find((entry) => entry.id === tierId);
+    const item = catalog.items[0];
+    if (!tier || !item) return;
+    const picks = [...(tier.sizes[size] ?? tier.picks), { name: item.name, covers: size, portion: "an extra line" }];
+    writePicks(tierId, picks);
+  }
+
+  function saveTier(tier: MenuTemplate) {
+    const picks = tier.sizes[size] ?? tier.picks;
+    const lines = picks.flatMap((pick) => {
+      const item = catalog.items.find((entry) => entry.name === pick.name);
+      if (!item) return [];
+      return [
+        {
+          name: pick.name,
+          quantity: Math.min(99, Math.max(1, Math.ceil(size / Math.max(1, pick.covers)))),
+          catalogItemId: item.id,
+          unitPrice: item.price,
+        },
+      ];
+    });
+    if (lines.length === 0) return;
+    const name = nextSavedMenuName(tier.label, size, savedMenus);
+    saveSavedMenu({ id: `${tier.id}-${size}-${savedMenus.length + 1}`, name, tier: tier.id, covers: size, lines });
+    setSavedNote(`Saved as ${name}.`);
+  }
+
+  return (
+    <section className="mt-6 space-y-4" role="tabpanel" aria-label="Menu templates">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold">Menu templates (10–50)</h2>
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
+            Sarah&apos;s Basic, Standard, and Deluxe suggestions for 10, 20, 30, and 50 people. The company menu starts from the closest size. Changes stay in this browser.
+          </p>
+        </div>
+        <button type="button" className={secondaryClass} onClick={resetMenuTemplates}>
+          Reset templates
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Template headcount">
+        {MENU_SIZE_BRACKETS.map((count) => (
+          <button key={count} type="button" className={size === count ? primaryClass : secondaryClass} onClick={() => setSize(count)}>
+            {`${count} people`}
+          </button>
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        {templates.map((tier) => (
+          <div key={tier.id} className="rounded-lg border border-[#e4d5c3] bg-white p-4">
+            <h3 className="font-semibold">{tier.label}</h3>
+            <div className="mt-2 space-y-2">
+              {(tier.sizes[size] ?? tier.picks).map((pick, index) => (
+                <label key={`${tier.id}-${size}-${index}`} className="block text-sm">
+                  <span className="mb-1 block text-[#5c5146]">{`Pick ${index + 1}`}</span>
+                  <select
+                    className={controlClass}
+                    value={pick.name}
+                    aria-label={`${tier.label} ${size} people pick ${index + 1}`}
+                    onChange={(event) => changePick(tier.id, index, event.target.value)}
+                  >
+                    {catalog.items.map((item) => (
+                      <option key={item.id} value={item.name}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className={secondaryClass} onClick={() => addPick(tier.id)}>
+                Add a line
+              </button>
+              <button type="button" className={secondaryClass} onClick={() => saveTier(tier)}>
+                {`Save as ${nextSavedMenuName(tier.label, size, savedMenus)}`}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {savedNote ? <p className="text-sm font-semibold text-[#7d3044]">{savedNote}</p> : null}
+      {savedMenus.length > 0 ? (
+        <div>
+          <h3 className="text-sm font-semibold">Saved menus</h3>
+          <ul className="mt-2 space-y-1 text-sm">
+            {savedMenus.map((menu) => (
+              <li key={menu.id}>{`${menu.name} · ${menu.lines.length} lines`}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </section>
   );
 }

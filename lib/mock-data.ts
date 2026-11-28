@@ -46,10 +46,12 @@ export interface PriceVariant {
   }
   
   export interface OrderLineItem {
+    /** Local menu id. A Wix catalog GUID is copied into the Create Order body. Other ids stay on the desk. */
     catalogItemId: string;
     name: string;
     variant?: string;
     quantity: number;
+    /** Pounds as a number. The Wix payload turns this into a decimal string. */
     unitPrice: number;
     modifiers?: Record<string, string>;
     specialInstructions?: string;
@@ -60,10 +62,20 @@ export interface PriceVariant {
     source: "WIX_RETAIL" | "CORPORATE_PORTAL" | "WIX_BOOKING";
     poReference?: string;
     companyName?: string;
+    /** Full name kept for the desk, invoices, and older saved rows. */
     contactName: string;
+    contactFirstName?: string;
+    contactLastName?: string;
     contactEmail: string;
     contactPhone: string;
+    /** Flat address kept for routes, invoices, and older saved rows. */
     deliveryAddress: string;
+    addressLine?: string;
+    city?: string;
+    postalCode?: string;
+    country?: "GB";
+    /** Wix contact GUID. Omitted from the payload unless it is a real GUID. */
+    wixContactId?: string;
     deliveryDate: string;
     deliveryWindow: string;
     paymentStatus: "PAID" | "NOT_PAID";
@@ -71,6 +83,18 @@ export interface PriceVariant {
     orderStatus?: "CANCELED";
     fulfillment?: "DELIVERY" | "COLLECTION";
     dietaryNotes?: string;
+    /** Wix eCom order id once a live push exists. Empty while writes are off. */
+    wixOrderId?: string;
+    /** ISO time of the last read-only pull that matched this order. */
+    lastSyncedAt?: string;
+    /** While true, a Wix pull must not replace this order. */
+    syncHold?: boolean;
+    /** Catering, labour, and stock notes that a Wix pull must keep. */
+    localMeta?: {
+      cateringNote?: string;
+      labourNote?: string;
+      stockNote?: string;
+    };
     lineItems: OrderLineItem[];
   }
   
@@ -453,401 +477,5 @@ export interface PriceVariant {
     ...SNAPSHOT_RECIPES,
   ];
   
-  const TODAY = "2026-11-26";
-  
-  export const INITIAL_ORDERS: UnifiedOrder[] = [
-    {
-      id: "WIX-10482",
-      source: "WIX_RETAIL",
-      contactName: "Eleanor Vance",
-      contactEmail: "eleanor.vance@example.co.uk",
-      contactPhone: "07700 900412",
-      deliveryAddress: "14 High Street, Newcastle-under-Lyme, ST5 1RA",
-      deliveryDate: TODAY,
-      deliveryWindow: "10:30 - 11:00",
-      paymentStatus: "PAID",
-      dietaryNotes: "1x Nut allergy in household - keep walnut items separate.",
-      lineItems: [
-        {
-          catalogItemId: "a33745c2-bdd0-4b27-b840-70aba010db86",
-          name: "Classic Flavours Scone Platter",
-          variant: "Small (4 Scones)",
-          quantity: 1,
-          unitPrice: 8.5,
-          modifiers: { Flavours: "Fruit", Preserve: "Strawberry Jam" },
-        },
-        {
-          catalogItemId: "236df360-95d9-451c-ba61-1f0d6ba9d166",
-          name: "Lemon Traybake Cake",
-          variant: "Full Traybake",
-          quantity: 1,
-          unitPrice: 12.5,
-        },
-      ],
-    },
-    {
-      id: "CORP-2091",
-      source: "CORPORATE_PORTAL",
-      poReference: "PO-NHS-88412",
-      companyName: "Keele University Innovation Centre",
-      contactName: "Marcus Bennett",
-      contactEmail: "accounts.payable@keele-mock.ac.uk",
-      contactPhone: "01782 555019",
-      deliveryAddress: "IC5 Building, Keele Science Park, ST5 5NB",
-      deliveryDate: TODAY,
-      deliveryWindow: "12:00 - 12:30",
-      paymentStatus: "NOT_PAID",
-      dietaryNotes: "2 attendees strictly Gluten Free. Label platters clearly.",
-      lineItems: [
-        {
-          catalogItemId: "4d8483a6-9826-4136-941e-627df9023b86",
-          name: "Large Classic Sandwich Platter",
-          variant: "Large (6-8 People)",
-          quantity: 3,
-          unitPrice: 18.0,
-          modifiers: { "Fillings Choice": "Ham & Mustard" },
-        },
-        {
-          catalogItemId: "a33745c2-bdd0-4b27-b840-70aba010db86",
-          name: "Classic Flavours Scone Platter",
-          variant: "Large (12 Scones)",
-          quantity: 2,
-          unitPrice: 18.0,
-          modifiers: { Flavours: "Mixed", Preserve: "Strawberry Jam" },
-        },
-        {
-          catalogItemId: "d3110813-7bf4-4d18-b2f0-5f39f4e66719",
-          name: "Gluten Free Sandwich Platter",
-          variant: "Standard Platter",
-          quantity: 1,
-          unitPrice: 11.5,
-          modifiers: { "Fillings Choice": "Cheddar & Tomato" },
-        },
-      ],
-    },
-  ];
-
-  /**
-   * Ten local orders for 2 December 2026. Three Stoke-on-Trent districts share
-   * an 11:30, 11:33, and 11:35 slot so the delivery run can flag the clash.
-   * These rows are not written to the Wix snapshot.
-   */
-  const DECEMBER_CLASH_ORDERS: UnifiedOrder[] = [
-    {
-      id: "MOCK-DEC2-01",
-      source: "CORPORATE_PORTAL",
-      companyName: "Burslem Pottery Lunch",
-      contactName: "Nina Croft",
-      contactEmail: "nina.croft@example.co.uk",
-      contactPhone: "07700 900201",
-      deliveryAddress: "4 Market Place, Burslem, Stoke-on-Trent, ST6 1BU",
-      deliveryDate: "2026-12-02",
-      deliveryWindow: "09:00 - 09:15",
-      paymentStatus: "PAID",
-      fulfillment: "DELIVERY",
-      lineItems: [
-        {
-          catalogItemId: "d13672f8-50d1-4c7a-9709-601354f28010",
-          name: "Small Classic Sandwich Platter",
-          variant: "Small (3-4 People)",
-          quantity: 1,
-          unitPrice: 10,
-          modifiers: { "Fillings Choice": "Ham & Mustard" },
-        },
-      ],
-    },
-    {
-      id: "MOCK-DEC2-02",
-      source: "CORPORATE_PORTAL",
-      companyName: "Newcastle Treat Box",
-      contactName: "Owen Blake",
-      contactEmail: "owen.blake@example.co.uk",
-      contactPhone: "07700 900202",
-      deliveryAddress: "22 High Street, Newcastle-under-Lyme, ST5 1RA",
-      deliveryDate: "2026-12-02",
-      deliveryWindow: "09:30 - 09:45",
-      paymentStatus: "PAID",
-      fulfillment: "DELIVERY",
-      lineItems: [
-        {
-          catalogItemId: "snapshot:classic-rocky-road",
-          name: "Classic Rocky Road",
-          variant: "Standard",
-          quantity: 1,
-          unitPrice: 12,
-        },
-      ],
-    },
-    {
-      id: "MOCK-DEC2-03",
-      source: "CORPORATE_PORTAL",
-      companyName: "Longton Cake Counter",
-      contactName: "Priya Shah",
-      contactEmail: "priya.shah@example.co.uk",
-      contactPhone: "07700 900203",
-      deliveryAddress: "8 Times Square, Longton, Stoke-on-Trent, ST3 2LN",
-      deliveryDate: "2026-12-02",
-      deliveryWindow: "10:15 - 10:30",
-      paymentStatus: "PAID",
-      fulfillment: "DELIVERY",
-      lineItems: [
-        {
-          catalogItemId: "236df360-95d9-451c-ba61-1f0d6ba9d166",
-          name: "Lemon Traybake Cake",
-          variant: "Full Traybake",
-          quantity: 1,
-          unitPrice: 12.5,
-        },
-      ],
-    },
-    {
-      id: "MOCK-DEC2-04",
-      source: "CORPORATE_PORTAL",
-      poReference: "PO-HANLEY-40",
-      companyName: "Hanley Town Hall",
-      contactName: "Helen Ward",
-      contactEmail: "helen.ward@example.co.uk",
-      contactPhone: "07700 900204",
-      deliveryAddress: "18 Piccadilly, Hanley, Stoke-on-Trent, ST1 1HH",
-      deliveryDate: "2026-12-02",
-      deliveryWindow: "11:30 - 11:35",
-      paymentStatus: "NOT_PAID",
-      fulfillment: "DELIVERY",
-      dietaryNotes: "About 40 guests. Large spread.",
-      lineItems: [
-        {
-          catalogItemId: "05261f77-5dd2-480d-a82e-2787cc0d09ba",
-          name: "Extra Large Classic Sandwich Platter",
-          variant: "Extra Large (10 People)",
-          quantity: 4,
-          unitPrice: 27,
-          modifiers: { "Fillings Choice": "Mixed Classic" },
-        },
-        {
-          catalogItemId: "692ddbc9-a009-4691-b87e-1bf8ae481bb2",
-          name: "Classic Grazing Platter",
-          variant: "Standard Box",
-          quantity: 5,
-          unitPrice: 28.5,
-        },
-        {
-          catalogItemId: "snapshot:homemade-quiche",
-          name: "Homemade Quiche",
-          variant: "Standard",
-          quantity: 5,
-          unitPrice: 18,
-        },
-        {
-          catalogItemId: "snapshot:selection-of-cupcakes",
-          name: "Selection of Cupcakes",
-          variant: "Standard",
-          quantity: 4,
-          unitPrice: 12,
-        },
-        {
-          catalogItemId: "a33745c2-bdd0-4b27-b840-70aba010db86",
-          name: "Classic Flavours Scone Platter",
-          variant: "Large (12 Scones)",
-          quantity: 4,
-          unitPrice: 18,
-          modifiers: { Flavours: "Mixed", Preserve: "Strawberry Jam" },
-        },
-      ],
-    },
-    {
-      id: "MOCK-DEC2-05",
-      source: "CORPORATE_PORTAL",
-      companyName: "Fenton Works Canteen",
-      contactName: "Mark Doyle",
-      contactEmail: "mark.doyle@example.co.uk",
-      contactPhone: "07700 900205",
-      deliveryAddress: "51 Victoria Road, Fenton, Stoke-on-Trent, ST4 3FT",
-      deliveryDate: "2026-12-02",
-      deliveryWindow: "11:33 - 11:38",
-      paymentStatus: "NOT_PAID",
-      fulfillment: "DELIVERY",
-      lineItems: [
-        {
-          catalogItemId: "4d8483a6-9826-4136-941e-627df9023b86",
-          name: "Large Classic Sandwich Platter",
-          variant: "Large (6-8 People)",
-          quantity: 2,
-          unitPrice: 18,
-          modifiers: { "Fillings Choice": "Cheese & Chutney" },
-        },
-        {
-          catalogItemId: "snapshot:cheese-and-tomato-pastry-pinwheels",
-          name: "Cheese and Tomato Pastry Pinwheels",
-          variant: "Standard",
-          quantity: 2,
-          unitPrice: 12,
-        },
-        {
-          catalogItemId: "236df360-95d9-451c-ba61-1f0d6ba9d166",
-          name: "Lemon Traybake Cake",
-          variant: "Full Traybake",
-          quantity: 1,
-          unitPrice: 12.5,
-        },
-      ],
-    },
-    {
-      id: "MOCK-DEC2-06",
-      source: "WIX_RETAIL",
-      companyName: "Shelton Studio",
-      contactName: "Asha Green",
-      contactEmail: "asha.green@example.co.uk",
-      contactPhone: "07700 900206",
-      deliveryAddress: "9 College Road, Shelton, Stoke-on-Trent, ST1 4SH",
-      deliveryDate: "2026-12-02",
-      deliveryWindow: "11:35 - 11:40",
-      paymentStatus: "PAID",
-      fulfillment: "DELIVERY",
-      lineItems: [
-        {
-          catalogItemId: "snapshot:selection-of-cupcakes",
-          name: "Selection of Cupcakes",
-          variant: "Standard",
-          quantity: 1,
-          unitPrice: 12,
-        },
-      ],
-    },
-    {
-      id: "MOCK-DEC2-07",
-      source: "CORPORATE_PORTAL",
-      companyName: "Blurton Family Centre",
-      contactName: "Joanne Kirk",
-      contactEmail: "joanne.kirk@example.co.uk",
-      contactPhone: "07700 900207",
-      deliveryAddress: "27 Blurton Road, Blurton, Stoke-on-Trent, ST3 4BL",
-      deliveryDate: "2026-12-02",
-      deliveryWindow: "12:10 - 12:25",
-      paymentStatus: "NOT_PAID",
-      fulfillment: "DELIVERY",
-      lineItems: [
-        {
-          catalogItemId: "4d8483a6-9826-4136-941e-627df9023b86",
-          name: "Large Classic Sandwich Platter",
-          variant: "Large (6-8 People)",
-          quantity: 2,
-          unitPrice: 18,
-          modifiers: { "Fillings Choice": "Egg Mayonnaise" },
-        },
-        {
-          catalogItemId: "b22d540e-4c09-4882-90bf-4f02784b3d11",
-          name: "Pork Sausage Rolls",
-          variant: "Box of 12",
-          quantity: 1,
-          unitPrice: 14,
-        },
-      ],
-    },
-    {
-      id: "MOCK-DEC2-08",
-      source: "CORPORATE_PORTAL",
-      poReference: "PO-HARTSHILL-30",
-      companyName: "Hartshill Community Hall",
-      contactName: "Steven Moss",
-      contactEmail: "steven.moss@example.co.uk",
-      contactPhone: "07700 900208",
-      deliveryAddress: "3 Ashlands Road, Hartshill, Stoke-on-Trent, ST4 7HA",
-      deliveryDate: "2026-12-02",
-      deliveryWindow: "14:00 - 14:20",
-      paymentStatus: "NOT_PAID",
-      fulfillment: "DELIVERY",
-      lineItems: [
-        {
-          catalogItemId: "05261f77-5dd2-480d-a82e-2787cc0d09ba",
-          name: "Extra Large Classic Sandwich Platter",
-          variant: "Extra Large (10 People)",
-          quantity: 3,
-          unitPrice: 27,
-          modifiers: { "Fillings Choice": "Vegetarian Mix" },
-        },
-        {
-          catalogItemId: "692ddbc9-a009-4691-b87e-1bf8ae481bb2",
-          name: "Classic Grazing Platter",
-          variant: "Deluxe Box",
-          quantity: 3,
-          unitPrice: 30,
-        },
-        {
-          catalogItemId: "snapshot:homemade-quiche",
-          name: "Homemade Quiche",
-          variant: "Standard",
-          quantity: 3,
-          unitPrice: 18,
-        },
-        {
-          catalogItemId: "a33745c2-bdd0-4b27-b840-70aba010db86",
-          name: "Classic Flavours Scone Platter",
-          variant: "Large (12 Scones)",
-          quantity: 2,
-          unitPrice: 18,
-          modifiers: { Flavours: "Plain", Preserve: "Clotted Cream Only" },
-        },
-      ],
-    },
-    {
-      id: "MOCK-DEC2-09",
-      source: "CORPORATE_PORTAL",
-      companyName: "Keele Afternoon Meeting",
-      contactName: "Claire Dunn",
-      contactEmail: "claire.dunn@example.co.uk",
-      contactPhone: "07700 900209",
-      deliveryAddress: "IC2, Keele Science Park, Keele, ST5 5NB",
-      deliveryDate: "2026-12-02",
-      deliveryWindow: "15:00 - 15:20",
-      paymentStatus: "NOT_PAID",
-      fulfillment: "DELIVERY",
-      lineItems: [
-        {
-          catalogItemId: "692ddbc9-a009-4691-b87e-1bf8ae481bb2",
-          name: "Classic Grazing Platter",
-          variant: "Standard Box",
-          quantity: 1,
-          unitPrice: 28.5,
-        },
-        {
-          catalogItemId: "a33745c2-bdd0-4b27-b840-70aba010db86",
-          name: "Classic Flavours Scone Platter",
-          variant: "Medium (8 Scones)",
-          quantity: 1,
-          unitPrice: 13.5,
-          modifiers: { Flavours: "Fruit", Preserve: "Raspberry Jam" },
-        },
-        {
-          catalogItemId: "snapshot:selection-of-cupcakes",
-          name: "Selection of Cupcakes",
-          variant: "Standard",
-          quantity: 1,
-          unitPrice: 12,
-        },
-      ],
-    },
-    {
-      id: "MOCK-DEC2-10",
-      source: "WIX_RETAIL",
-      companyName: "Tunstall Bookshop",
-      contactName: "Paul Ike",
-      contactEmail: "paul.ike@example.co.uk",
-      contactPhone: "07700 900210",
-      deliveryAddress: "12 High Street, Tunstall, Stoke-on-Trent, ST6 6TN",
-      deliveryDate: "2026-12-02",
-      deliveryWindow: "16:15 - 16:30",
-      paymentStatus: "PAID",
-      fulfillment: "DELIVERY",
-      lineItems: [
-        {
-          catalogItemId: "snapshot:classic-crisp-box",
-          name: "Classic Crisp Box",
-          variant: "Standard",
-          quantity: 1,
-          unitPrice: 8,
-        },
-      ],
-    },
-  ];
-
-  INITIAL_ORDERS.push(...DECEMBER_CLASH_ORDERS);
+  /** Schedule rows come from the read-only Wix snapshot and bookings saved on this desk. */
+  export const INITIAL_ORDERS: UnifiedOrder[] = [];

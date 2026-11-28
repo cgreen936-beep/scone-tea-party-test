@@ -9,6 +9,8 @@
     "morrisons": "npx tsx scripts/morrisons-trolley.ts",
     "import-morrisons": "npx tsx scripts/import-morrisons-items.ts",
     "pull-assets": "npx tsx scripts/pull-public-site-assets.ts",
+    "clear:mock-bookings": "tsx scripts/clear-mock-bookings.ts",
+    "pull:wix": "tsx scripts/pull-wix-snapshot.ts",
     "sync:menu": "tsx scripts/sync-wix-menu.ts"
   },
   "dependencies": {

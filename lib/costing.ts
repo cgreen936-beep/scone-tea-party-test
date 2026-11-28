@@ -1,3 +1,4 @@
+import { CUPS_DIRECT_SIZES, cupsPairEach, cupsPotEach, resolvedCupsBoxType } from "@/lib/cups-direct";
 import { RECIPE_MATRIX, type IngredientRequirement, type RecipeMatrixItem } from "@/lib/mock-data";
 import { resolveMorrisonsUrl, savedMorrisonsProductUrl } from "@/lib/morrisons-url";
 
@@ -87,7 +88,9 @@ export interface EditableRecipe {
   coversUnits?: number;
   /** Small pots used for one sold item. */
   potCount?: number;
-  /** £ paid for each small pot. Defaults to £0.10 when a count is set. */
+  /** Pot size 1 to 4. The price is the pot only. */
+  potSize?: PotSize;
+  /** £ paid for each small pot. Defaults to the size price. */
   potUnitCost?: number;
   /** Margin Sarah wants on net revenue, as a percent. */
   targetMarginPercent?: number;
@@ -110,7 +113,7 @@ export interface EditableRecipe {
 }
 
 export const VAT_RATE_PRESETS = [0, 5, 20] as const;
-export const SMALL_POT_UNIT_COST = 0.1;
+export const SMALL_POT_UNIT_COST = cupsPotEach("1");
 
 export interface NotRegisteredProfit {
   salePrice: number;
@@ -234,7 +237,31 @@ export interface ItemProfitBreakdown {
   belowTarget: boolean;
 }
 
-export const CUPS_DIRECT_BOX_SIZES = ["1", "2", "3", "4", "5"] as const;
+export const CUPS_DIRECT_BOX_SIZES = CUPS_DIRECT_SIZES;
+
+export const POT_SIZES = ["1", "2", "3", "4"] as const;
+
+export type PotSize = (typeof POT_SIZES)[number];
+
+/** Each pot price from the Cups Direct case, before VAT. No lid is added. */
+export const POT_UNIT_COSTS: Record<PotSize, number> = {
+  "1": cupsPotEach("1"),
+  "2": cupsPotEach("2"),
+  "3": cupsPotEach("3"),
+  "4": cupsPotEach("4"),
+};
+
+export function isPotSize(value: string): value is PotSize {
+  return (POT_SIZES as readonly string[]).includes(value);
+}
+
+export function potCatalogueId(size: PotSize): string {
+  return `pot:${size}`;
+}
+
+export function potStockKey(size: PotSize): string {
+  return `Pot size ${size}|Pot size ${size}`;
+}
 
 export const BOX_TYPES: Array<{ id: string; label: string }> = [
   { id: "none", label: "None / Loose" },
@@ -242,7 +269,6 @@ export const BOX_TYPES: Array<{ id: string; label: string }> = [
   { id: "cups-2", label: "Cups Direct box size 2" },
   { id: "cups-3", label: "Cups Direct box size 3" },
   { id: "cups-4", label: "Cups Direct box size 4" },
-  { id: "cups-5", label: "Cups Direct box size 5" },
   { id: "xl-tray", label: "XL Catering Platter Tray & Dome" },
   { id: "standard-tray", label: "Standard Platter Tray" },
   { id: "window-cake", label: "Window Cake Box" },
@@ -251,11 +277,10 @@ export const BOX_TYPES: Array<{ id: string; label: string }> = [
 ];
 
 const BOX_COSTS: Record<string, number> = {
-  "cups-1": 0.35,
-  "cups-2": 0.45,
-  "cups-3": 0.55,
-  "cups-4": 0.7,
-  "cups-5": 0.9,
+  "cups-1": cupsPairEach("1"),
+  "cups-2": cupsPairEach("2"),
+  "cups-3": cupsPairEach("3"),
+  "cups-4": cupsPairEach("4"),
   "xl-tray": 1.25,
   "standard-tray": 0.85,
   "window-cake": 0.7,
@@ -326,6 +351,20 @@ export function seedCatalogue(priceFor: (label: string) => number): CatalogueIte
     cost: SMALL_POT_UNIT_COST,
     morrisonsUrl: "",
   });
+  for (const size of POT_SIZES) {
+    const label = `Pot size ${size}`;
+    items.set(potCatalogueId(size), {
+      id: potCatalogueId(size),
+      name: label,
+      channel: "other",
+      supplier: "Cups Direct",
+      unit: "units",
+      packSize: 1,
+      packLabel: label,
+      cost: POT_UNIT_COSTS[size],
+      morrisonsUrl: "",
+    });
+  }
   for (const recipe of RECIPE_MATRIX) {
     for (const ingredient of recipe.ingredients) {
       if (packagingBox(ingredient.name, recipe.itemName)) continue;
@@ -353,11 +392,11 @@ export const DEFAULT_LABOUR_HOURLY_RATE = 15;
 
 /**
  * Cups Direct size for a menu item.
- * 5 is extra large, 4 is a standard platter or mixed pastry box, 2 is a salad, quiche, or small pastry, and 3 is everything else.
+ * 4 is the largest platter, including extra large. 2 is a salad, quiche, or small pastry, and 3 is everything else.
  */
-export function defaultCupsBoxSize(itemName: string): "2" | "3" | "4" | "5" {
+export function defaultCupsBoxSize(itemName: string): "2" | "3" | "4" {
   const name = itemName.trim().toLowerCase();
-  if (/\bxl\b|extra[ -]?large/.test(name)) return "5";
+  if (/\bxl\b|extra[ -]?large/.test(name)) return "4";
   if (/salad|quiche/.test(name)) return "2";
   if (/pinwheel|sausage roll|cheese and onion/.test(name)) return "2";
   if (/sandwich|grazing|platter|mixed box of pastries|fruit platter/.test(name)) return "4";
@@ -1351,6 +1390,30 @@ export function orderElectricityCost(
   return planOvenRuns(lines, recipes, settings).electricityCost;
 }
 
+export function potUnitCostFor(
+  recipe: { potSize?: string; potCount?: number; potUnitCost?: number },
+  catalogue: CatalogueItem[],
+): number {
+  const size = recipe.potSize && isPotSize(recipe.potSize) ? recipe.potSize : (recipe.potCount ?? 0) > 0 ? "1" : "";
+  if (!size) return 0;
+  const item = catalogue.find((entry) => entry.id === potCatalogueId(size));
+  return item?.cost ?? POT_UNIT_COSTS[size];
+}
+
+/** Wall-clock oven minutes, charged once. Minutes that overlap in a shared bake are left out. */
+export function sharedOvenLabour(plan: OrderOvenPlan, hourlyRate = 15): { chargedMinutes: number; separateMinutes: number; cost: number } {
+  const chargedMinutes = plan.runs.reduce((max, run) => Math.max(max, run.endMinute), 0);
+  let separateMinutes = 0;
+  for (const run of plan.runs) {
+    for (const item of run.items) separateMinutes += item.preBakeMinutes + item.minutes;
+  }
+  return {
+    chargedMinutes,
+    separateMinutes,
+    cost: Math.round(((chargedMinutes / 60) * hourlyRate) * 100) / 100,
+  };
+}
+
 /** Labour for one sold item at the recipe's hourly rate and prep minutes. */
 export function recipeLabourUnitCost(recipe: EditableRecipe): number {
   return notRegisteredItemProfit({
@@ -1394,11 +1457,15 @@ export function stockDrawForOrder(
       add(`${item.name}|${item.packLabel}`, (entry.quantity / covers) * quantity);
     }
     if (recipe.boxType.startsWith("cups-")) {
-      const box = catalogue.find((item) => item.id === `box:${recipe.boxType}`);
+      const box = catalogue.find((item) => item.id === `box:${resolvedCupsBoxType(recipe.boxType)}`);
       if (box) add(`${box.name}|${box.packLabel}`, quantity);
     }
     const pots = Math.max(0, Math.round(recipe.potCount ?? 0) || 0);
-    if (pots > 0) add("Small pot|Small pot", pots * quantity);
+    const potSize = recipe.potSize && isPotSize(recipe.potSize) ? recipe.potSize : pots > 0 ? "1" : "";
+    if (potSize && pots > 0) {
+      const pot = catalogue.find((item) => item.id === potCatalogueId(potSize));
+      add(pot ? `${pot.name}|${pot.packLabel}` : potStockKey(potSize), pots * quantity);
+    }
   }
   return used;
 }
@@ -1411,14 +1478,14 @@ export function recipeFoodUnitCost(recipe: EditableRecipe, catalogue: CatalogueI
     return sum + (line.quantity / item.packSize) * item.cost;
   }, 0);
   const boxCost = recipe.boxType.startsWith("cups-")
-    ? (catalogue.find((item) => item.id === `box:${recipe.boxType}`)?.cost ?? 0)
+    ? (catalogue.find((item) => item.id === `box:${resolvedCupsBoxType(recipe.boxType)}`)?.cost ?? 0)
     : 0;
   return notRegisteredItemProfit({
     catalogPrice: 0,
     ingredientCost,
     boxCost,
     potCount: recipe.potCount,
-    potUnitCost: recipe.potUnitCost,
+    potUnitCost: potUnitCostFor(recipe, catalogue),
     electricityCost: 0,
     prepMinutes: recipe.prepMinutes,
     labourHourlyRate: recipe.labourHourlyRate,

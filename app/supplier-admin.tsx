@@ -121,7 +121,7 @@ export default function SupplierAdmin({
       <div>
         <h2 className="text-xl font-semibold">Non-Morrisons / other suppliers</h2>
         <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-          Catering trays, cake boxes, wraps, and Cups Direct box sizes 1–5. These stay on the ingredient list and off the Morrisons trolley. Website dishes are edited on Website Menu Items.
+          Catering trays, cake boxes, and wraps. Cups Direct boxes and lids are under Ordering and shopping lists. These stay off the Morrisons trolley. Website dishes are edited on Website Menu Items.
         </p>
         <input
           className={`${controlClass} mt-3 max-w-md`}

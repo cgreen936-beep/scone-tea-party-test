@@ -1,11 +1,13 @@
 import { SEEDED_BOX_STOCK } from "@/lib/box-stock";
-import { recipeFoodUnitCost, type CatalogueItem, type EditableRecipe } from "@/lib/costing";
+import { recipeFoodUnitCost, recipeLabourUnitCost, type BakeSettings, type CatalogueItem, type EditableRecipe } from "@/lib/costing";
+import { settleDayPeople, type DayLabourChoice } from "@/lib/day-labour";
+import { planDayWorkloads, type StaffWindow } from "@/lib/day-workload";
 import { orderSizeLabel, tightSlotClashes, type RouteOrder } from "@/lib/delivery-route";
 import type { UnifiedOrder } from "@/lib/mock-data";
 import { addIsoDays } from "@/lib/uk-date";
 
 export type WarningSeverity = "high" | "medium" | "low";
-export type WarningCategory = "stock" | "delivery" | "margin";
+export type WarningCategory = "stock" | "delivery" | "margin" | "staff";
 
 export interface DeskWarning {
   id: string;
@@ -13,6 +15,7 @@ export interface DeskWarning {
   category: WarningCategory;
   title: string;
   detail: string;
+  windows?: StaffWindow[];
 }
 
 export interface IssueBrief {
@@ -28,10 +31,21 @@ export interface IssueBrief {
   otherShortages: Array<{ label: string; required: number; stock: number; deficit: number; horizon: string }>;
   clashes: Array<{ date: string; area: string; drops: number; withinMinutes: number; districts: string[] }>;
   marginRisks: Array<{ item: string; marginPercent: number; profit: number }>;
+  staffDays: Array<{
+    date: string;
+    productionMinutes: number;
+    deliveryMinutes: number;
+    totalMinutes: number;
+    soloMinutes: number;
+    staffMinutes: number;
+    extraStaffCost: number;
+    overlapMinutes: number;
+    windows: StaffWindow[];
+  }>;
 }
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const BOX_SIZES = ["1", "2", "3", "4", "5"] as const;
+const BOX_SIZES = ["1", "2", "3", "4"] as const;
 export const BOX_CRUNCH_DATE = "2026-12-02";
 
 export function boxStockKey(size: string): string {
@@ -52,7 +66,9 @@ function recipeFor(recipes: EditableRecipe[], line: { catalogItemId?: string; na
 }
 
 function boxSizeFor(recipe: EditableRecipe | undefined): string {
-  return recipe?.boxType.startsWith("cups-") ? recipe.boxType.slice(5) : "";
+  if (!recipe?.boxType.startsWith("cups-")) return "";
+  const size = recipe.boxType.slice(5);
+  return size === "5" ? "4" : size;
 }
 
 function activeOrders(orders: UnifiedOrder[], from: string, until: string): UnifiedOrder[] {
@@ -105,7 +121,7 @@ function marginRows(
     if (!names.has(recipe.itemName.trim().toLowerCase())) continue;
     const sale = recipe.salePriceOverride ?? prices.get(recipe.itemName.trim().toLowerCase()) ?? 0;
     if (sale <= 0) continue;
-    const direct = recipeFoodUnitCost(recipe, catalogue);
+    const direct = Math.round((recipeFoodUnitCost(recipe, catalogue) - recipeLabourUnitCost(recipe)) * 100) / 100;
     const profit = Math.round((sale - direct) * 100) / 100;
     const marginPercent = Math.round((profit / sale) * 1000) / 10;
     if (profit < 0) rows.push({ item: recipe.itemName, marginPercent, profit, severity: "high" });
@@ -121,6 +137,11 @@ export function buildDeskWarnings(input: {
   stock: Record<string, number>;
   prices: Map<string, number>;
   todayIso: string;
+  bakeSettings: BakeSettings;
+  soloMinutes: number;
+  mileageRate?: number;
+  mileOverrides?: Record<string, number>;
+  dayLabour?: Record<string, DayLabourChoice>;
 }): { warnings: DeskWarning[]; brief: IssueBrief } {
   const today = /^\d{4}-\d{2}-\d{2}$/.test(input.todayIso) ? input.todayIso : "2026-11-27";
   const through = today <= BOX_CRUNCH_DATE ? BOX_CRUNCH_DATE : today;
@@ -214,6 +235,60 @@ export function buildDeskWarnings(input: {
     }
   }
 
+  const workloads = planDayWorkloads({
+    orders: input.orders,
+    recipes: input.recipes,
+    bakeSettings: input.bakeSettings,
+    soloMinutes: input.soloMinutes,
+    mileageRate: input.mileageRate,
+    mileOverrides: input.mileOverrides,
+  });
+  const clashDates = new Set(tightSlotClashes(activeOrders(input.orders, "2026-01-01", "2026-12-31").map(routeOf)).map((clash) => clash.date));
+  const peopleByDate = new Map(
+    workloads.map((day) => {
+      const dayOrders = activeOrders(input.orders, day.date, day.date);
+      return [
+        day.date,
+        settleDayPeople({
+          hasActivity: dayOrders.length > 0,
+          choice: input.dayLabour?.[day.date],
+          orders: dayOrders.map((order) => ({
+            fulfillment: order.fulfillment,
+            deliveryWindow: order.deliveryWindow,
+            lineItems: order.lineItems.map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice })),
+          })),
+          clash: clashDates.has(day.date),
+          driverMinutes: day.deliveryMinutes,
+          mileageCost: day.mileageCost,
+          isoDate: day.date,
+          productionMinutes: day.productionMinutes,
+        }),
+      ] as const;
+    }),
+  );
+  for (const day of workloads) {
+    const people = peopleByDate.get(day.date);
+    if (!people) continue;
+    if (people.extraStaffHours > 0) {
+      warnings.push({
+        id: `staff-extra-${day.date}`,
+        severity: "medium",
+        category: "staff",
+        title: `Extra staff on ${longDate(day.date)}`,
+        detail: `${people.extraStaffHours} hours ${people.extraStaffUsingSuggested ? "are suggested" : "are entered"} for this day, costing £${people.extraStaffCost.toFixed(2)}. Sarah is ${people.sarahOpen ? "£100.00" : "turned off"} for the day.`,
+      });
+    }
+    if (people.driverSuggested) {
+      warnings.push({
+        id: `staff-driver-${day.date}`,
+        severity: people.driverOn ? "high" : "low",
+        category: "staff",
+        title: people.driverOn ? `Delivery driver on ${longDate(day.date)}` : `Delivery driver removed on ${longDate(day.date)}`,
+        detail: `${people.driverReasons.join(" ")} ${people.driverOn ? `The driver wage is £${people.driverCost.toFixed(2)} at £15.00 per hour, and mileage is separate.` : "The driver wage is left off this day. Mileage is still charged."}`,
+      });
+    }
+  }
+
   const clashes = tightSlotClashes(activeOrders(input.orders, "2026-01-01", "2026-12-31").map(routeOf));
   for (const clash of clashes) {
     const districts = [...new Set(clash.stops.map((stop) => stop.district).filter(Boolean))];
@@ -234,7 +309,7 @@ export function buildDeskWarnings(input: {
       severity: row.severity,
       category: "margin",
       title: `${row.item} margin is ${row.marginPercent.toFixed(1)}%`,
-      detail: `Sale minus ingredients, box, pots, and labour leaves £${row.profit.toFixed(2)} on one item. Active VAT is £0.00. ${row.profit < 0 ? "This item sells below its direct cost." : "This item is under a 10% margin."}`,
+      detail: `Sale minus ingredients, the box, and pots leaves £${row.profit.toFixed(2)} on one item. Labour is Sarah's £100 day rate, not a cost on this item. ${row.profit < 0 ? "This item sells below its direct cost." : "This item is under a 10% margin."}`,
     });
   }
 
@@ -262,6 +337,25 @@ export function buildDeskWarnings(input: {
       marginPercent: row.marginPercent,
       profit: row.profit,
     })),
+    staffDays: workloads
+      .filter((day) => peopleByDate.get(day.date)?.driverOn)
+      .slice(0, 8)
+      .map((day) => {
+        const people = peopleByDate.get(day.date);
+        const minutes = people?.driverMinutes ?? 0;
+        const cost = people?.driverCost ?? 0;
+        return {
+          date: day.date,
+          productionMinutes: 0,
+          deliveryMinutes: minutes,
+          totalMinutes: minutes,
+          soloMinutes: input.soloMinutes,
+          staffMinutes: minutes,
+          extraStaffCost: cost,
+          overlapMinutes: 0,
+          windows: [],
+        };
+      }),
   };
   return { warnings, brief };
 }

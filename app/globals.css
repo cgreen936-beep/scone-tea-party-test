@@ -25,7 +25,8 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
-.print-only {
+.print-only,
+#invoice-print-holder {
   display: none;
 }
 
@@ -47,11 +48,23 @@ body {
     border: 1px solid #b9b9b9 !important;
   }
 
+  details.print-expand > :not(summary) {
+    display: block !important;
+  }
+
   body[data-print="kitchen"] .print-schedule,
   body[data-print="kitchen"] .print-delivery,
   body[data-print="delivery"] .print-schedule,
   body[data-print="delivery"] .print-kitchen {
     display: none !important;
+  }
+
+  body[data-print="invoice"] > :not(#invoice-print-holder) {
+    display: none !important;
+  }
+
+  body[data-print="invoice"] #invoice-print-holder {
+    display: block !important;
   }
 
   body {

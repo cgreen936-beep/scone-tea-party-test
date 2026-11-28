@@ -3,9 +3,7 @@
  * This module never calls fetch, Wix, or any other network API.
  */
 import { MOCK_CATALOG, type UnifiedOrder } from "@/lib/mock-data";
-
-/** Catalog app id from WIX_REFERENCE. Sent on each line's catalogReference. */
-const CATALOG_APP_ID = "9a5d83fd-8570-482e-81ab-cfa88942ee60";
+import { buildCleanWixOrderPayload, isWixGuid, splitPersonName, structuredAddress, type CleanWixOrderPayload } from "@/lib/wix-order-fields";
 
 export const MOCK_WIX_DISPATCH_LIMIT = 5;
 const MAX_DISPATCHES = MOCK_WIX_DISPATCH_LIMIT;
@@ -13,60 +11,7 @@ const WINDOW_MS = 60 * 60 * 1000;
 
 const dispatchTimestamps: number[] = [];
 
-export interface WixMoney {
-  amount: string;
-  formattedAmount: string;
-}
-
-export interface WixOrderPayload {
-  order: {
-    channelInfo: { type: "BACKOFFICE_MERCHANT" };
-    paymentStatus: "NOT_PAID";
-    status: "APPROVED";
-    currency: "GBP";
-    buyerLanguage: "en";
-    buyerNote: string;
-    buyerInfo: { email: string };
-    billingInfo: {
-      contactDetails: { firstName: string; lastName: string; phone: string };
-      address: { addressLine: string; country: "GB" };
-    };
-    shippingInfo: {
-      title: string;
-      logistics: {
-        deliveryTime: string;
-        shippingDestination: {
-          address: { addressLine: string; country: "GB" };
-          contactDetails: { firstName: string; lastName: string; phone: string };
-        };
-      };
-    };
-    lineItems: Array<{
-      quantity: number;
-      itemType: { preset: "PHYSICAL" };
-      productName: { original: string };
-      catalogReference: {
-        catalogItemId: string;
-        appId: typeof CATALOG_APP_ID;
-        options: Record<string, string>;
-      };
-      price: WixMoney;
-      lineTotal: WixMoney;
-      descriptionLines: Array<{
-        name: { original: string };
-        plainText: { original: string };
-      }>;
-    }>;
-    priceSummary: {
-      subtotal: WixMoney;
-      shipping: WixMoney;
-      tax: WixMoney;
-      discount: WixMoney;
-      total: WixMoney;
-    };
-    customFields: Array<{ title: string; value: string }>;
-  };
-}
+export type WixOrderPayload = CleanWixOrderPayload;
 
 export interface MockDispatchSuccess {
   ok: true;
@@ -98,121 +43,10 @@ export function getMockWixDispatchQuota(now = Date.now()): {
 }
 
 /**
- * Wix marks a £0.00 order as paid on its own. Keep every line price and the
- * merchandise total at 0.01 or more so an unpaid invoice cannot flip to PAID.
+ * Allowlisted Create Order body. Does not send the order anywhere.
  */
-function toWixAmount(value: number): WixMoney {
-  const safe = Number.isFinite(value) ? value : 0;
-  const amount = Math.max(safe, 0.01).toFixed(2);
-  return { amount, formattedAmount: `£${amount}` };
-}
-
-function zeroAmount(): WixMoney {
-  return { amount: "0.00", formattedAmount: "£0.00" };
-}
-
-function splitName(fullName: string): { firstName: string; lastName: string } {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return { firstName: "", lastName: "" };
-  if (parts.length === 1) return { firstName: parts[0], lastName: "" };
-  return { firstName: parts[0], lastName: parts.slice(1).join(" ") };
-}
-
 export function buildWixCreateOrderPayload(order: UnifiedOrder): WixOrderPayload {
-  const contact = splitName(order.contactName);
-  const contactDetails = {
-    firstName: contact.firstName,
-    lastName: contact.lastName,
-    phone: order.contactPhone,
-  };
-  const address = { addressLine: order.deliveryAddress, country: "GB" as const };
-
-  let subtotalNumber = 0;
-  const lineItems: WixOrderPayload["order"]["lineItems"] = order.lineItems.map((line) => {
-    const unitPrice = Math.max(Number.isFinite(line.unitPrice) ? line.unitPrice : 0, 0.01);
-    const quantity = Number.isFinite(line.quantity) ? line.quantity : 0;
-    const lineTotal = unitPrice * Math.max(quantity, 0);
-    subtotalNumber += lineTotal;
-
-    const options: Record<string, string> = {};
-    if (line.variant) options.variant = line.variant;
-    for (const [name, value] of Object.entries(line.modifiers ?? {})) {
-      options[name] = value;
-    }
-
-    const descriptionLines = Object.entries(options).map(([name, value]) => ({
-      name: { original: name === "variant" ? "Option" : name },
-      plainText: { original: value },
-    }));
-    if (line.specialInstructions?.trim()) {
-      descriptionLines.push({
-        name: { original: "Special instructions" },
-        plainText: { original: line.specialInstructions.trim() },
-      });
-    }
-
-    return {
-      quantity,
-      itemType: { preset: "PHYSICAL" as const },
-      productName: { original: line.name },
-      catalogReference: {
-        catalogItemId: line.catalogItemId,
-        appId: CATALOG_APP_ID,
-        options,
-      },
-      price: toWixAmount(unitPrice),
-      lineTotal: toWixAmount(lineTotal),
-      descriptionLines,
-    };
-  });
-
-  const merchandise = lineItems.length === 0 ? 0.01 : Math.max(subtotalNumber, 0.01);
-  const noteLines = [
-    order.companyName ? `Company: ${order.companyName}` : null,
-    order.poReference ? `PO: ${order.poReference}` : null,
-    "Payment terms: Invoice later. Leave this order NOT_PAID.",
-    order.fulfillment === "COLLECTION" ? "Fulfillment: Collection (Knutton)" : "Fulfillment: Delivery",
-    order.dietaryNotes ? `Dietary: ${order.dietaryNotes}` : null,
-  ].filter((line): line is string => Boolean(line));
-
-  const customFields = [
-    { title: "Local Order Id", value: order.id },
-    { title: "Company", value: order.companyName ?? "" },
-    { title: "PO Reference", value: order.poReference ?? "" },
-    { title: "Delivery Window", value: order.deliveryWindow },
-    { title: "Fulfillment", value: order.fulfillment === "COLLECTION" ? "Collection (Knutton)" : "Delivery" },
-    { title: "Payment Terms", value: "Invoice Later" },
-    { title: "Source", value: order.source },
-  ].filter((field) => field.value.trim() !== "");
-
-  return {
-    order: {
-      channelInfo: { type: "BACKOFFICE_MERCHANT" },
-      paymentStatus: "NOT_PAID",
-      status: "APPROVED",
-      currency: "GBP",
-      buyerLanguage: "en",
-      buyerNote: noteLines.join("\n"),
-      buyerInfo: { email: order.contactEmail },
-      billingInfo: { contactDetails, address },
-      shippingInfo: {
-        title: order.fulfillment === "COLLECTION" ? "Collection (Knutton)" : "Local delivery",
-        logistics: {
-          deliveryTime: `${order.deliveryDate} ${order.deliveryWindow}`.trim(),
-          shippingDestination: { address, contactDetails },
-        },
-      },
-      lineItems,
-      priceSummary: {
-        subtotal: toWixAmount(merchandise),
-        shipping: zeroAmount(),
-        tax: zeroAmount(),
-        discount: zeroAmount(),
-        total: toWixAmount(merchandise),
-      },
-      customFields,
-    },
-  };
+  return buildCleanWixOrderPayload(order);
 }
 
 function recentDispatches(now: number): number[] {
@@ -292,6 +126,7 @@ function lineFromWix(raw: unknown): UnifiedOrder["lineItems"][number] | null {
   const named = MOCK_CATALOG.find((item) => item.name.toLowerCase() === name.toLowerCase());
   const catalogItemId =
     fieldText(catalog?.catalogItemId) || fieldText(record.catalogItemId) || named?.id || fieldText(record.id) || name;
+  const wixCatalogId = isWixGuid(catalogItemId) ? catalogItemId : named && isWixGuid(named.id) ? named.id : catalogItemId;
   const modifiers: Record<string, string> = {};
   const notes: string[] = [];
   if (Array.isArray(record.descriptionLines)) {
@@ -308,7 +143,7 @@ function lineFromWix(raw: unknown): UnifiedOrder["lineItems"][number] | null {
   }
   const variant = modifiers.Size || modifiers.Variant || modifiers["Price variant"];
   return {
-    catalogItemId,
+    catalogItemId: wixCatalogId,
     name,
     variant,
     quantity,
@@ -393,6 +228,17 @@ function normalizeWixOrder(raw: unknown, windowEnd = WIX_DELIVERY_SLOT_UNTIL): U
       : flatAddress || shippingAddress || billingAddress || "Address not on the snapshot";
 
   const contactName = fieldText(order.buyerName) || personName(contact) || fieldText(order.buyerEmail || buyer?.email).split("@")[0] || "Wix customer";
+  const names = splitPersonName(contactName);
+  const rawAddress =
+    fulfillment === "COLLECTION"
+      ? asRecord(pickup?.address) ?? asRecord(order.pickupAddress)
+      : asRecord(destination?.address) ?? asRecord(billing?.address) ?? asRecord(order.address);
+  const place = structuredAddress({
+    line: fieldText(rawAddress?.addressLine) || deliveryAddress,
+    city: fieldText(rawAddress?.city),
+    postcode: fieldText(rawAddress?.postalCode) || fieldText(rawAddress?.zipCode),
+  });
+  const contactId = fieldText(buyer?.contactId);
   const companyName =
     customField(order, ["company", "organisation", "organization"]) ||
     fieldText(asRecord(billing?.contactDetails)?.company) ||
@@ -414,6 +260,8 @@ function normalizeWixOrder(raw: unknown, windowEnd = WIX_DELIVERY_SLOT_UNTIL): U
     poReference: number ? `Wix ${number}` : undefined,
     companyName,
     contactName,
+    contactFirstName: fieldText(contact?.firstName) || names.firstName,
+    contactLastName: fieldText(contact?.lastName) || names.lastName,
     contactEmail: fieldText(order.buyerEmail) || fieldText(buyer?.email) || fieldText(contact?.email) || "",
     contactPhone:
       fieldText(contact?.phone) ||
@@ -421,16 +269,22 @@ function normalizeWixOrder(raw: unknown, windowEnd = WIX_DELIVERY_SLOT_UNTIL): U
       fieldText(asRecord(contact?.phone)?.phone) ||
       "",
     deliveryAddress,
+    addressLine: place.addressLine,
+    city: place.city,
+    postalCode: place.postalCode,
+    country: "GB",
+    wixContactId: isWixGuid(contactId) ? contactId : undefined,
     deliveryDate,
     deliveryWindow,
     paymentStatus: payment === "PAID" || payment === "PARTIALLY_REFUNDED" ? "PAID" : "NOT_PAID",
     orderStatus: status === "CANCELED" || status === "CANCELLED" ? "CANCELED" : undefined,
     fulfillment,
     dietaryNotes: notes.join(" · ") || undefined,
+    wixOrderId: id,
     lineItems:
       lineItems.length > 0
         ? lineItems
-        : [{ catalogItemId: id, name: "No line items on the snapshot", quantity: 1, unitPrice: 0 }],
+        : [{ catalogItemId: "local-no-lines", name: "No line items on the snapshot", quantity: 1, unitPrice: 0 }],
   };
 }
 

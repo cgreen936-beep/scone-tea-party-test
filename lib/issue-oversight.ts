@@ -21,7 +21,7 @@ export function overseeIssues(brief: IssueBrief): IssueAdvice {
           .join(" ")
       : "No tight delivery slots are on the book.",
     brief.marginRisks.length > 0
-      ? `Booked items in this window include margins under 10% after ingredients, boxes, pots, and labour. The weakest is ${brief.marginRisks[0]?.item ?? "a menu item"} at ${brief.marginRisks[0]?.marginPercent.toFixed(1) ?? "0.0"}% (£${brief.marginRisks[0]?.profit.toFixed(2) ?? "0.00"}).`
+      ? `Booked items in this window include margins under 10% after ingredients, boxes, and pots. Prep and bake labour stays on the daily profit. The weakest is ${brief.marginRisks[0]?.item ?? "a menu item"} at ${brief.marginRisks[0]?.marginPercent.toFixed(1) ?? "0.0"}% (£${brief.marginRisks[0]?.profit.toFixed(2) ?? "0.00"}).`
       : "Booked items in this window are holding a margin of at least 10% before oven electricity.",
   ];
   const points = [
@@ -40,6 +40,20 @@ export function overseeIssues(brief: IssueBrief): IssueAdvice {
     brief.marginRisks.some((row) => row.profit < 0)
       ? "Raise the sale price or shorten the prep time on items that sell below their direct cost before those orders are baked."
       : "No booked item in this window sells below its direct cost.",
+    ...staffPoints(brief),
   ];
+  if (brief.staffDays.length > 0) {
+    const cost = brief.staffDays.reduce((sum, day) => sum + day.extraStaffCost, 0);
+    paragraphs.unshift(
+      `A delivery driver is on for ${brief.staffDays.length} ${brief.staffDays.length === 1 ? "day" : "days"}, £${cost.toFixed(2)} at £15.00 per hour. Sarah is £100 on each open day, and extra staff use the hours saved for that day.`,
+    );
+  }
   return { paragraphs, points };
+}
+
+function staffPoints(brief: IssueBrief): string[] {
+  return brief.staffDays.slice(0, 8).map((day) => {
+    const hours = Math.round((day.deliveryMinutes / 60) * 10) / 10;
+    return `Delivery driver on ${longDate(day.date)} for ${hours.toFixed(1)} ${hours === 1 ? "hour" : "hours"}, £${day.extraStaffCost.toFixed(2)} at £15.00 per hour.`;
+  });
 }

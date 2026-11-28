@@ -6,10 +6,11 @@ import BusinessOverviewPanel from "./business-overview-panel";
 import { WarningsPanel } from "./warnings-panel";
 import CorporateAccountsPanel from "./corporate-accounts-panel";
 import CupsDirectBoxes from "./cups-direct-boxes";
-import MenuItemsPanel from "./menu-items-panel";
+import MenuItemsPanel, { MenuTemplateEditor } from "./menu-items-panel";
 import OverheadsPanel from "./overheads-panel";
 import StockAmend from "./stock-amend";
 import SupplierAdmin from "./supplier-admin";
+import { AddSupplierPanel, SupplierOrderPage } from "./supplier-order-panel";
 import {
   openPortalSession,
   packPriceFor,
@@ -30,12 +31,15 @@ import {
   type HistoricalOrderLine,
   type SuggestedLine,
 } from "@/lib/corporate-portal";
+import { buildDeskWarnings } from "@/lib/desk-warnings";
 import {
   cataloguePrice,
+  notRegisteredItemProfit,
+  potUnitCostFor,
   DEFAULT_BAKE_SETTINGS,
   formatBakeOffset,
-  recipeLabourUnitCost,
   recipesToMatrix,
+  recipeLabourUnitCost,
   settleDayProfit,
   stockDrawForOrder,
   seedCatalogue,
@@ -49,10 +53,27 @@ import {
   type OvenRun,
 } from "@/lib/costing";
 import { mergeMorrisonsCatalogue } from "@/lib/morrisons-import";
-import { extractPostcode, fuelCostForMiles, orderSizeLabel, planDeliveryDays, tightSlotClashes, tightSlotMessage, type RouteOrder } from "@/lib/delivery-route";
+import { registerLocalCompany, useCompanyAccounts } from "@/lib/company-registry";
+import { planDayWorkloads } from "@/lib/day-workload";
+import { setMileOverride, setMileageRate, useMileageSettings } from "@/lib/mileage-settings";
+import { useSoloMinutes } from "@/lib/solo-capacity";
+import { extractPostcode, orderSizeLabel, planDeliveryDays, tightSlotClashes, tightSlotMessage, type RouteOrder } from "@/lib/delivery-route";
 import { applyCatalogueCosts, getDeskEdits, mergeSavedRecipes, updateDeskEdits, useDeskEdits } from "@/lib/desk-persistence";
+import { settleUsedStock } from "@/lib/stock-settlement";
 import { isMorrisonsProductUrl, resolveMorrisonsUrl } from "@/lib/morrisons-url";
 import { useMenuTemplates } from "@/lib/menu-templates";
+import { driverSuggestion, settleDayPeople } from "@/lib/day-labour";
+import { addExtraStaff, materializeExtraStaff, removeExtraStaff, setDriverOn, setExtraStaffOn, setSarahOpen, updateExtraStaff, useDayLabour } from "@/lib/day-labour-store";
+import ReceiptScanner, { captureReceipt } from "@/app/receipt-scanner";
+import { AssistantPanel, DashboardHome, GuardianPanel, MarketingPanel, MorrisonsWizard, SiteAdvicePanel, WixAnalyticsCard } from "@/app/staff-panels";
+import { addressKey, companyKey, detailsFromOrders, formatAddress, mergeDetails, splitDeliveryAddress } from "@/lib/client-places";
+import { companyLabel } from "@/lib/company-seeds";
+import { resolvedCupsBoxType } from "@/lib/cups-direct";
+import { isLocalMockBookingId } from "@/lib/mock-booking-reset";
+import { supplierNames, useSupplierItems } from "@/lib/supplier-store";
+import { syncBookingLines } from "./quick-booking";
+import { readClientPlaces, rememberClient, useClientPlaces } from "@/lib/client-places-store";
+import { nextSavedMenuName, saveSavedMenu, useSavedMenus, type SavedMenuLine } from "@/lib/saved-menus";
 import { addIsoDays, londonTodayIso } from "@/lib/uk-date";
 import type { WixSnapshotCoverage } from "@/lib/load-wix-bookings";
 import type { WixMenuCatalog } from "@/lib/wix-menu-sync";
@@ -66,17 +87,34 @@ import {
   type UnifiedOrder,
 } from "@/lib/mock-data";
 import {
-  buildWixCreateOrderPayload,
   dispatchMockWixOrder,
   getMockWixDispatchQuota,
   mergeBookedOrders,
   MOCK_WIX_DISPATCH_LIMIT,
   WIX_SCHEDULE_FROM,
   WIX_SCHEDULE_UNTIL,
-  type WixOrderPayload,
 } from "@/lib/wix-orders";
+import { mergePulledWixOrders, pushCorporateOrderToWix, type ReadonlyPullResult } from "@/lib/wix-guard";
+import { normalizeLocalOrder } from "@/lib/wix-order-fields";
 
-type TabId = "portal" | "schedule" | "warnings" | "ingredients" | "trolley" | "accounts" | "supplies" | "menu" | "overheads" | "overview";
+type TabId =
+  | "home"
+  | "portal"
+  | "schedule"
+  | "warnings"
+  | "ingredients"
+  | "trolley"
+  | "accounts"
+  | "supplies"
+  | "menu"
+  | "templates"
+  | "overheads"
+  | "overview"
+  | "backend"
+  | "cups"
+  | "add-supplier"
+  | "supplier";
+type BackendPane = "sync" | "receipts" | "invoices" | "accounts" | "ai";
 type PrintTarget = "all" | "kitchen" | "delivery";
 
 interface DraftLine {
@@ -110,6 +148,7 @@ interface IngredientRow {
 }
 
 interface ShoppingListItem {
+  stockKey: string;
   name: string;
   morrisonsUrl: string;
   required: number;
@@ -145,21 +184,64 @@ interface CorporateForm {
   deliveryDate: string;
   deliveryWindow: string;
   addressLine: string;
+  city: string;
   postcode: string;
   dietaryNotes: string;
 }
 
-const TABS: Array<{ id: TabId; label: string }> = [
-  { id: "portal", label: "Corporate Order Portal" },
-  { id: "schedule", label: "Master Schedule & Printout" },
+const STAFF_LINKS: Array<{ id: TabId; label: string }> = [
+  { id: "home", label: "Future bookings" },
+  { id: "portal", label: "Create an order" },
+  { id: "schedule", label: "Schedules and deliveries" },
   { id: "warnings", label: "Warnings" },
-  { id: "ingredients", label: "Ingredient & Pack Calculator" },
-  { id: "trolley", label: "Morrisons Trolley Export" },
-  { id: "accounts", label: "Corporate accounts" },
-  { id: "supplies", label: "Morrisons & Supplies" },
-  { id: "menu", label: "Website Menu Items" },
-  { id: "overheads", label: "Overheads & Variable Costs" },
-  { id: "overview", label: "Business Overview" },
+  { id: "accounts", label: "Account overview" },
+  { id: "menu", label: "Menu items" },
+  { id: "backend", label: "Backend analytics and modeling" },
+];
+
+const NAV_GROUPS: Array<{ id: string; label: string; items: Array<{ id: TabId; label: string }> }> = [
+  {
+    id: "corporate",
+    label: "Corporate customers",
+    items: [
+      { id: "portal", label: "Create an order" },
+      { id: "accounts", label: "Account overview" },
+    ],
+  },
+  {
+    id: "orders",
+    label: "Orders, warnings & summaries",
+    items: [
+      { id: "schedule", label: "Schedules & printouts" },
+      { id: "warnings", label: "Warnings" },
+    ],
+  },
+  {
+    id: "items",
+    label: "Items & ingredients",
+    items: [
+      { id: "menu", label: "Menu items, recipes & costs" },
+      { id: "ingredients", label: "Current stock & pack requirements" },
+      { id: "supplies", label: "Ingredients & suppliers" },
+    ],
+  },
+  {
+    id: "ordering",
+    label: "Ordering and shopping lists",
+    items: [
+      { id: "trolley", label: "Morrisons shopping list" },
+      { id: "cups", label: "Cups Direct" },
+      { id: "add-supplier", label: "Add new supplier" },
+    ],
+  },
+  {
+    id: "business",
+    label: "Business overview",
+    items: [
+      { id: "overheads", label: "Overheads & variable costs" },
+      { id: "overview", label: "Full overview" },
+    ],
+  },
 ];
 
 const DELIVERY_WINDOWS = [
@@ -511,6 +593,7 @@ function toShoppingList(rows: StockedIngredientRow[]): ShoppingListItem[] {
   return rows
     .filter((row) => row.url.startsWith("http"))
     .map((row) => ({
+      stockKey: row.key,
       name: row.ingredient,
       morrisonsUrl: resolveMorrisonsUrl(row.url, row.ingredient),
       required: row.rawAmount,
@@ -519,6 +602,30 @@ function toShoppingList(rows: StockedIngredientRow[]): ShoppingListItem[] {
       netToBuy: row.netAmount,
       trolleyPacks: row.netPacks,
     }));
+}
+
+function shoppingListExport(items: ShoppingListItem[]): Array<Omit<ShoppingListItem, "stockKey">> {
+  return items.map((item) => ({
+    name: item.name,
+    morrisonsUrl: item.morrisonsUrl,
+    required: item.required,
+    requiredUnit: item.requiredUnit,
+    inStock: item.inStock,
+    netToBuy: item.netToBuy,
+    trolleyPacks: item.trolleyPacks,
+  }));
+}
+
+function stockRowStyle(inStock: number, required: number): { backgroundColor: string } {
+  if (inStock <= 0 && required > 0) return { backgroundColor: "#fdecec" };
+  if (inStock < required) return { backgroundColor: "#fff1df" };
+  return { backgroundColor: "#e7f6ec" };
+}
+
+function stockStatus(inStock: number, required: number): string {
+  if (inStock <= 0 && required > 0) return "None in stock";
+  if (inStock < required) return "Partly in stock";
+  return "In stock";
 }
 
 function trolleyProgressKey(item: ShoppingListItem): string {
@@ -557,12 +664,12 @@ function CancelBadge({ order }: { order: UnifiedOrder }) {
   if (!isCanceledOrder(order)) return null;
   return (
     <span className="inline-flex rounded-full bg-[#f8d7da] px-2.5 py-1 text-xs font-bold tracking-wide text-[#8a2b2b]">
-      CANCELED — do not prep
+      CANCELED, do not prep
     </span>
   );
 }
 
-function PaymentBadge({ status }: { status: UnifiedOrder["paymentStatus"] }) {
+function PaymentBadge({ status, onPending }: { status: UnifiedOrder["paymentStatus"]; onPending?: () => void }) {
   if (status === "PAID") {
     return (
       <span className="inline-flex rounded-full bg-[#e5f4ea] px-2.5 py-1 text-xs font-bold tracking-wide text-[#1f6b45]">
@@ -570,10 +677,21 @@ function PaymentBadge({ status }: { status: UnifiedOrder["paymentStatus"] }) {
       </span>
     );
   }
+  if (!onPending) {
+    return (
+      <span className="inline-flex rounded-full bg-[#fff1d6] px-2.5 py-1 text-xs font-bold tracking-wide text-[#8a4b12]">
+        INVOICE PENDING
+      </span>
+    );
+  }
   return (
-    <span className="inline-flex rounded-full bg-[#fff1d6] px-2.5 py-1 text-xs font-bold tracking-wide text-[#8a4b12]">
+    <button
+      type="button"
+      className="inline-flex rounded-full bg-[#fff1d6] px-2.5 py-1 text-xs font-bold tracking-wide text-[#8a4b12] underline"
+      onClick={onPending}
+    >
       INVOICE PENDING
-    </span>
+    </button>
   );
 }
 
@@ -710,7 +828,6 @@ export default function OpsDesk({
     fulfilledFromApril: 0,
     linesMissingPrice: 0,
   },
-  corporateAccounts,
   historicalOrders,
   scheduleUntil = WIX_SCHEDULE_UNTIL,
   importedMorrisons = [],
@@ -735,7 +852,16 @@ export default function OpsDesk({
   menuCatalog: WixMenuCatalog;
 }) {
   const [tab, setTab] = useState<TabId>("portal");
+  const [linkedBookingId, setLinkedBookingId] = useState("");
+  const [supplierPage, setSupplierPage] = useState("");
+  const savedSuppliers = useSupplierItems();
+  const [backendPane, setBackendPane] = useState<BackendPane>("sync");
+  const [wixSyncNote, setWixSyncNote] = useState("");
+  const [wixSyncPending, setWixSyncPending] = useState(false);
+  const [receiptNote, setReceiptNote] = useState("");
+  const receiptCameraRef = useRef<HTMLInputElement>(null);
   const desk = useDeskEdits();
+  const [settleNote, setSettleNote] = useState("");
   const seededCatalogue = useMemo(
     () => mergeMorrisonsCatalogue(seedCatalogue(packPriceFor), importedMorrisons),
     [importedMorrisons],
@@ -771,7 +897,12 @@ export default function OpsDesk({
     updateDeskEdits((edits) => ({ ...edits, stock: next }));
   };
   const [bakeSettings, setBakeSettings] = useState<BakeSettings>(DEFAULT_BAKE_SETTINGS);
-  const [orders, setOrders] = useState<UnifiedOrder[]>(() => mergeBookedOrders(INITIAL_ORDERS, bookedOrders));
+  const [orders, setOrders] = useState<UnifiedOrder[]>(() =>
+    mergeBookedOrders(
+      INITIAL_ORDERS.filter((order) => !isLocalMockBookingId(order.id)),
+      bookedOrders,
+    ),
+  );
   const coverage = bookingCoverage(bookedOrders, DEFAULT_DATE, scheduleUntil);
   const [form, setForm] = useState<CorporateForm>({
     fulfillment: "DELIVERY",
@@ -783,9 +914,13 @@ export default function OpsDesk({
     deliveryDate: DEFAULT_DATE,
     deliveryWindow: "12:00 - 12:30",
     addressLine: "",
+    city: "",
     postcode: "",
     dietaryNotes: "",
   });
+  const [addingAddress, setAddingAddress] = useState(false);
+  const [addressDraft, setAddressDraft] = useState("");
+  const [addressLabel, setAddressLabel] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [sectionFilter, setSectionFilter] = useState("All");
   const [menuQuery, setMenuQuery] = useState("");
@@ -799,14 +934,38 @@ export default function OpsDesk({
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [session, setSession] = useState<PortalSession | null>(null);
-  const [loginCompany, setLoginCompany] = useState<string>(corporateAccounts[0]?.companyName ?? "Biocomposits");
+  const accounts = useCompanyAccounts();
+  const savedClients = useClientPlaces();
+  const mileage = useMileageSettings();
+  const [registering, setRegistering] = useState(false);
+  const [registerForm, setRegisterForm] = useState({
+    companyName: "",
+    contactName: "",
+    email: "",
+    area: "",
+    postcode: "",
+    username: "",
+    password: "",
+  });
+  const [loginCompany, setLoginCompany] = useState("Biocomposits");
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [staffPassword, setStaffPassword] = useState("");
   const [staffError, setStaffError] = useState("");
   const [adminLogin, setAdminLogin] = useState(false);
+  const [deliveryNotes, setDeliveryNotes] = useState<{ key: string; source: string; notes: Record<string, string> }>({
+    key: "",
+    source: "local",
+    notes: {},
+  });
   const [guestCount, setGuestCount] = useState(20);
+  const [menuDrafts, setMenuDrafts] = useState<Record<string, SuggestedLine[]>>({});
+  const [linePick, setLinePick] = useState<Record<string, string>>({});
+  const [menuSavedNote, setMenuSavedNote] = useState("");
+  const savedMenus = useSavedMenus();
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
   const menuTemplates = useMenuTemplates();
   const [quota, setQuota] = useState({
     used: 0,
@@ -834,6 +993,8 @@ export default function OpsDesk({
   const shownDraftPreset = draftTouched ? draftPreset : seededStart ? "next4" : null;
   const appliedPreset = appliedTouched ? chosenPreset : seededStart ? "next4" : null;
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
+  const [pendingInvoiceId, setPendingInvoiceId] = useState<string | null>(null);
+  const [openClient, setOpenClient] = useState("");
   const [showCanceled, setShowCanceled] = useState(false);
   const [showOutsideDates, setShowOutsideDates] = useState(false);
   const [routeNotes, setRouteNotes] = useState<{ key: string; notes: Record<string, string> }>({ key: "", notes: {} });
@@ -899,39 +1060,41 @@ export default function OpsDesk({
   const draftAddress =
     form.fulfillment === "COLLECTION"
       ? "Collection (Knutton)"
-      : [form.addressLine.trim(), form.postcode.trim().toUpperCase()].filter(Boolean).join(", ");
+      : [form.addressLine.trim(), form.city.trim(), form.postcode.trim().toUpperCase()].filter(Boolean).join(", ");
+  const clientRecord = mergeDetails(detailsFromOrders(form.companyName, orders), savedClients[companyKey(form.companyName)]);
+  const selectedAddress = clientRecord.addresses.find((address) => address.line === form.addressLine.trim() && address.postcode.toUpperCase() === form.postcode.trim().toUpperCase());
 
   const draftOrder = useMemo<UnifiedOrder>(
-    () => ({
-      id: "PREVIEW",
-      source: "CORPORATE_PORTAL",
-      poReference: form.poReference.trim() || undefined,
-      companyName: form.companyName.trim() || undefined,
-      contactName: form.contactName.trim(),
-      contactEmail: form.contactEmail.trim(),
-      contactPhone: form.contactPhone.trim(),
-      deliveryAddress: draftAddress,
-      deliveryDate: form.deliveryDate,
-      deliveryWindow: form.deliveryWindow.trim(),
-      paymentStatus: "NOT_PAID",
-      fulfillment: form.fulfillment,
-      dietaryNotes: form.dietaryNotes.trim() || undefined,
-      lineItems: lines.map((line) => ({
-        catalogItemId: line.catalogItemId,
-        name: line.name,
-        variant: line.variant,
-        quantity: line.quantity,
-        unitPrice: line.unitPrice,
-        modifiers: line.modifiers,
-        specialInstructions: line.specialInstructions,
-      })),
-    }),
+    () =>
+      normalizeLocalOrder({
+        id: "PREVIEW",
+        source: "CORPORATE_PORTAL",
+        poReference: form.poReference.trim() || undefined,
+        companyName: form.companyName.trim() || undefined,
+        contactName: form.contactName.trim(),
+        contactEmail: form.contactEmail.trim(),
+        contactPhone: form.contactPhone.trim(),
+        deliveryAddress: draftAddress,
+        addressLine: form.fulfillment === "COLLECTION" ? "Collection (Knutton)" : form.addressLine.trim(),
+        city: form.fulfillment === "COLLECTION" ? "Knutton" : form.city.trim(),
+        postalCode: form.postcode.trim().toUpperCase(),
+        country: "GB",
+        deliveryDate: form.deliveryDate,
+        deliveryWindow: form.deliveryWindow.trim(),
+        paymentStatus: "NOT_PAID",
+        fulfillment: form.fulfillment,
+        dietaryNotes: form.dietaryNotes.trim() || undefined,
+        lineItems: lines.map((line) => ({
+          catalogItemId: line.catalogItemId,
+          name: line.name,
+          variant: line.variant,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          modifiers: line.modifiers,
+          specialInstructions: line.specialInstructions,
+        })),
+      }),
     [draftAddress, form, lines],
-  );
-
-  const payload: WixOrderPayload | null = useMemo(
-    () => (draftOrder.lineItems.length > 0 ? buildWixCreateOrderPayload(draftOrder) : null),
-    [draftOrder],
   );
 
   const scheduleOrders = useMemo(() => {
@@ -967,6 +1130,59 @@ export default function OpsDesk({
     () => tightSlotClashes(orders.filter((order) => !isCanceledOrder(order)).map(toRouteOrder)),
     [orders],
   );
+  const lowMarginItems = useMemo(() => {
+    const rows: Array<{ id: string; name: string; margin: number }> = [];
+    for (const item of websiteCatalog.items) {
+      if (!item.visible) continue;
+      const recipe =
+        editableRecipes.find((entry) => entry.itemId === item.id) ??
+        editableRecipes.find((entry) => entry.itemName.trim().toLowerCase() === item.name.trim().toLowerCase());
+      if (!recipe) continue;
+      const ingredientCost = recipe.lines.reduce((sum, line) => {
+        const pack = catalogue.find((entry) => entry.id === line.catalogueId);
+        if (!pack || pack.packSize <= 0) return sum;
+        return sum + (line.quantity / pack.packSize) * pack.cost;
+      }, 0);
+      const boxCost = recipe.boxType.startsWith("cups-")
+        ? (catalogue.find((entry) => entry.id === `box:${resolvedCupsBoxType(recipe.boxType)}`)?.cost ?? 0)
+        : 0;
+      const profit = notRegisteredItemProfit({
+        catalogPrice: item.price,
+        salePriceOverride: recipe.salePriceOverride,
+        ingredientCost,
+        boxCost,
+        potCount: recipe.potCount,
+        potUnitCost: potUnitCostFor(recipe, catalogue),
+        coversUnits: recipe.coversUnits,
+      });
+      if (profit.marginPercent < 50) rows.push({ id: item.id, name: item.name, margin: profit.marginPercent });
+    }
+    return rows.sort((left, right) => left.margin - right.margin || left.name.localeCompare(right.name, "en-GB"));
+  }, [catalogue, editableRecipes, websiteCatalog.items]);
+  const warnedOrderIds = useMemo(() => {
+    const byDate = new Map<string, typeof orders>();
+    for (const order of orders) {
+      if (order.orderStatus === "CANCELED") continue;
+      const rows = byDate.get(order.deliveryDate) ?? [];
+      rows.push(order);
+      byDate.set(order.deliveryDate, rows);
+    }
+    const clashDates = new Set(slotClashes.map((clash) => clash.date));
+    const ids = new Set<string>();
+    for (const [date, rows] of byDate) {
+      const suggested = driverSuggestion(
+        rows.map((order) => ({
+          fulfillment: order.fulfillment,
+          deliveryWindow: order.deliveryWindow,
+          lineItems: order.lineItems.map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice })),
+        })),
+        clashDates.has(date),
+      ).suggested;
+      if (!suggested) continue;
+      for (const order of rows) ids.add(order.id);
+    }
+    return [...ids];
+  }, [orders, slotClashes]);
   const routeKey = prepOrders.map((order) => `${order.id}:${order.deliveryWindow}:${order.deliveryAddress}`).join("|");
 
   useEffect(() => {
@@ -1002,6 +1218,8 @@ export default function OpsDesk({
   }, [prepOrders, routeKey]);
 
   const prepRows = useMemo(() => aggregatePrep(prepOrders), [prepOrders]);
+  const soloMinutes = useSoloMinutes();
+  const dayLabour = useDayLabour();
   const bakeDays = useMemo(() => {
     if (!datesReady) return [];
     const dates = [...new Set(prepOrders.map((order) => order.deliveryDate))].sort();
@@ -1024,7 +1242,7 @@ export default function OpsDesk({
         }),
       );
       const settled = settleDayProfit(lines, editableRecipes, catalogue, bakeSettings);
-      const labourCost =
+      const prepLabour =
         Math.round(
           lines.reduce((sum, line) => {
             const recipe =
@@ -1033,8 +1251,40 @@ export default function OpsDesk({
             return sum + (recipe ? recipeLabourUnitCost(recipe) * line.quantity : 0);
           }, 0) * 100,
         ) / 100;
-      const fuelCost = fuelCostForMiles(dayPlans.find((plan) => plan.date === date)?.bookedMiles ?? 0);
-      const direct = Math.round((settled.foodCost + settled.electricityCost + fuelCost) * 100) / 100;
+      const workload = planDayWorkloads({
+        orders: dayOrders,
+        recipes: editableRecipes,
+        bakeSettings,
+        soloMinutes,
+        mileageRate: mileage.rate,
+        mileOverrides: mileage.overrides,
+      })[0];
+      const fuelCost = workload?.mileageCost ?? 0;
+      const people = settleDayPeople({
+        hasActivity: dayOrders.length > 0,
+        choice: dayLabour[date],
+        orders: dayOrders.map((order) => ({
+          fulfillment: order.fulfillment,
+          deliveryWindow: order.deliveryWindow,
+          lineItems: order.lineItems.map((line) => {
+            const recipe =
+              editableRecipes.find((entry) => line.catalogItemId && entry.itemId === line.catalogItemId) ??
+              editableRecipes.find((entry) => entry.itemName.trim().toLowerCase() === line.name.trim().toLowerCase());
+            const catalogItem = websiteCatalog.items.find((item) => item.name.trim().toLowerCase() === line.name.trim().toLowerCase());
+            const unitSale = recipe?.salePriceOverride ?? (line.unitPrice > 0 ? line.unitPrice : (catalogItem?.price ?? 0));
+            return { quantity: line.quantity, unitPrice: unitSale };
+          }),
+        })),
+        clash: (dayPlans.find((plan) => plan.date === date)?.tightSlots.length ?? 0) >= 3,
+        driverMinutes: workload?.deliveryMinutes ?? 0,
+        mileageCost: fuelCost,
+        isoDate: date,
+        productionMinutes: workload?.productionMinutes ?? 0,
+      });
+      const foodWithoutLabour = Math.round((settled.foodCost - prepLabour) * 100) / 100;
+      const directWithoutLabour = Math.round((foodWithoutLabour + settled.electricityCost + fuelCost) * 100) / 100;
+      const direct = Math.round((directWithoutLabour + people.peopleCost) * 100) / 100;
+      const profitWithoutLabour = Math.round((settled.salePrice - directWithoutLabour) * 100) / 100;
       const profit = Math.round((settled.salePrice - direct) * 100) / 100;
       const marginPercent = settled.salePrice > 0 ? Math.round((profit / settled.salePrice) * 1000) / 10 : 0;
       const net = Math.round((settled.salePrice / 1.2) * 100) / 100;
@@ -1042,30 +1292,121 @@ export default function OpsDesk({
         date,
         orderCount: dayOrders.length,
         ...settled,
-        labourCost,
+        ...people,
+        foodWithoutLabour,
+        profitWithoutLabour,
         fuelCost,
+        chargedMiles: workload?.chargedMiles ?? 0,
+        deliveryLabourCost: people.driverCost,
+        extraStaffCost: people.extraStaffCost,
+        productionMinutes: workload?.productionMinutes ?? 0,
+        deliveryMinutes: workload?.deliveryMinutes ?? 0,
+        deliveryNote: workload?.deliveryNote ?? "",
+        routeMiles: dayPlans.find((plan) => plan.date === date)?.bookedMiles ?? 0,
         profit,
         marginPercent,
         registeredProfit: Math.round((net - direct) * 100) / 100,
       };
     });
-  }, [bakeSettings, catalogue, datesReady, dayPlans, editableRecipes, prepOrders, websiteCatalog.items]);
+  }, [bakeSettings, catalogue, datesReady, dayLabour, dayPlans, editableRecipes, mileage.overrides, mileage.rate, prepOrders, soloMinutes, websiteCatalog.items]);
+
+  const deliveryKey = bakeDays.map((day) => `${day.date}:${day.deliveryMinutes}:${day.fuelCost}:${day.deliveryLabourCost}`).join("|");
+  useEffect(() => {
+    if (!deliveryKey) return;
+    const controller = new AbortController();
+    const days = bakeDays.map((day) => {
+      const plan = dayPlans.find((entry) => entry.date === day.date);
+      const tight = plan?.tightSlots ?? [];
+      const areas = [...new Set(tight.map((stop) => stop.district).filter(Boolean))].slice(0, 6);
+      return {
+        date: day.date,
+        routeMiles: day.routeMiles,
+        miles: day.chargedMiles,
+        drops: plan?.bookedSequence.length ?? 0,
+        collections: plan?.collections.length ?? 0,
+        tightDrops: tight.length,
+        tightSpanMinutes: tight.length >= 2 ? Math.max(0, tight[tight.length - 1].minutes - tight[0].minutes) : 0,
+        areas: areas.length > 0 ? areas : ["Silverdale"],
+        productionMinutes: day.productionMinutes,
+      };
+    });
+    fetch("/api/business-advisor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: "delivery-time", mileageRate: mileage.rate, soloMinutes, days }),
+      signal: controller.signal,
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload: { source?: string; days?: Array<{ date?: string; note?: string; totalMinutes?: number }> } | null) => {
+        if (!payload || (payload.source !== "local" && payload.source !== "llm") || !Array.isArray(payload.days)) return;
+        const notes: Record<string, string> = {};
+        for (const day of payload.days) {
+          if (!day || typeof day.date !== "string" || typeof day.note !== "string" || typeof day.totalMinutes !== "number") continue;
+          const local = bakeDays.find((entry) => entry.date === day.date);
+          if (!local || local.deliveryMinutes !== day.totalMinutes) continue;
+          notes[day.date] = day.note;
+        }
+        setDeliveryNotes({ key: deliveryKey, source: payload.source, notes });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [bakeDays, dayPlans, deliveryKey, mileage.rate, soloMinutes]);
 
   const toggleOrderComplete = (order: UnifiedOrder) => {
     if (isCanceledOrder(order)) return;
     const draw = stockDrawForOrder(order, editableRecipes, catalogue);
     updateDeskEdits((edits) => {
       const done = Boolean(edits.completed[order.id]);
+      const daySettled = Boolean(edits.settledDate[order.deliveryDate]);
+      const deducted = Boolean(edits.stockSettled[order.id]);
       const stock = { ...edits.stock };
-      for (const [key, amount] of Object.entries(draw)) {
-        stock[key] = Math.round(((stock[key] ?? 0) + (done ? amount : -amount)) * 1000) / 1000;
-      }
       const completed = { ...edits.completed };
-      if (done) delete completed[order.id];
-      else completed[order.id] = true;
-      return { ...edits, stock, completed };
+      const stockSettled = { ...edits.stockSettled };
+      const move = (sign: 1 | -1) => {
+        for (const [key, amount] of Object.entries(draw)) {
+          stock[key] = Math.round(((stock[key] ?? 0) + sign * amount) * 1000) / 1000;
+        }
+      };
+      if (done) {
+        delete completed[order.id];
+        if (deducted && !daySettled) {
+          move(1);
+          delete stockSettled[order.id];
+        }
+      } else {
+        completed[order.id] = true;
+        if (!deducted) {
+          move(-1);
+          stockSettled[order.id] = true;
+        }
+      }
+      return { ...edits, stock, completed, stockSettled };
     });
   };
+
+  useEffect(() => {
+    const run = () => {
+      settleUsedStock({ orders, recipes: editableRecipes, catalogue, now: new Date() });
+    };
+    run();
+    const timer = window.setInterval(run, 60_000);
+    return () => window.clearInterval(timer);
+  }, [catalogue, editableRecipes, orders]);
+
+  function settleNow() {
+    const result = settleUsedStock({
+      orders,
+      recipes: editableRecipes,
+      catalogue,
+      now: new Date(),
+      manualToday: true,
+    });
+    setSettleNote(
+      result.changed
+        ? `Settled ${result.dates.map((date) => formatDate(date)).join(", ")}. ${result.deducted} ${result.deducted === 1 ? "order had stock deducted." : "orders had stock deducted."}`
+        : "Those days are already settled. Stock was not deducted again.",
+    );
+  }
 
   const draftInvalid = Boolean(rangeStart && rangeEnd && rangeStart > rangeEnd);
   const pendingRange = datesReady && (rangeStart !== appliedStart || rangeEnd !== appliedEnd);
@@ -1119,7 +1460,147 @@ export default function OpsDesk({
     () => (session?.companyName ? buildMenuTiers(companyHistory, guestCount, catalog, menuTemplates) : null),
     [catalog, companyHistory, guestCount, menuTemplates, session],
   );
-  const visibleTabs = session?.canAccessOpsTabs ? TABS : TABS.filter((item) => item.id === "portal");
+  const navGroups = session?.canAccessOpsTabs
+    ? NAV_GROUPS
+    : NAV_GROUPS.filter((group) => group.id === "corporate").map((group) => ({
+        ...group,
+        items: group.items.filter((item) => item.id === "portal"),
+      }));
+  const warningCount = useMemo(() => {
+    if (!session?.canAccessOpsTabs) return 0;
+    const prices = new Map(websiteCatalog.items.map((item) => [item.name.trim().toLowerCase(), item.price]));
+    return buildDeskWarnings({
+      orders,
+      recipes: editableRecipes,
+      catalogue,
+      stock: stockOnHand,
+      prices,
+      todayIso: datesReady ? seededStart : "",
+      bakeSettings,
+      soloMinutes,
+      mileageRate: mileage.rate,
+      mileOverrides: mileage.overrides,
+    }).warnings.length;
+  }, [
+    bakeSettings,
+    catalogue,
+    datesReady,
+    editableRecipes,
+    mileage.overrides,
+    mileage.rate,
+    orders,
+    seededStart,
+    session,
+    soloMinutes,
+    stockOnHand,
+    websiteCatalog.items,
+  ]);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    function onPointer(event: MouseEvent) {
+      const target = event.target;
+      if (target instanceof Node && navRef.current?.contains(target)) return;
+      setOpenMenu(null);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpenMenu(null);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [openMenu]);
+
+  function openPage(id: TabId) {
+    setTab(id);
+    setOpenMenu(null);
+  }
+
+  function openBackend(pane: BackendPane) {
+    setBackendPane(pane);
+    setTab("backend");
+    setOpenMenu(null);
+  }
+
+  function canonicalCompany(value: string): string {
+    const key = companyKey(value);
+    if (!key) return "";
+    const account = accounts.find((entry) => companyKey(entry.companyName) === key);
+    if (account) return account.companyName;
+    const order = orders.find((entry) => companyKey(entry.companyName ?? "") === key);
+    return order?.companyName ?? "";
+  }
+
+  function applyClientDetails(name: string, mode: "replace" | "empty") {
+    const canonical = canonicalCompany(name) || name.trim();
+    const account = accounts.find((entry) => companyKey(entry.companyName) === companyKey(canonical));
+    const details = mergeDetails(detailsFromOrders(canonical, orders), readClientPlaces()[companyKey(canonical)]);
+    setForm((current) => {
+      const replace = mode === "replace";
+      const address = details.addresses[0];
+      return {
+        ...current,
+        companyName: companyLabel(canonical),
+        contactName: replace || !current.contactName.trim() ? details.contactName || account?.contactName || current.contactName : current.contactName,
+        contactEmail: replace || !current.contactEmail.trim() ? details.email || account?.email || current.contactEmail : current.contactEmail,
+        contactPhone: replace || !current.contactPhone.trim() ? details.phone || current.contactPhone : current.contactPhone,
+        poReference: replace || !current.poReference.trim() ? details.poReference || current.poReference : current.poReference,
+        dietaryNotes: replace || !current.dietaryNotes.trim() ? details.dietaryNotes || current.dietaryNotes : current.dietaryNotes,
+        addressLine: replace || !current.addressLine.trim() ? address?.line || current.addressLine : current.addressLine,
+        city: replace || !current.city.trim() ? address?.city || current.city : current.city,
+        postcode: replace || !current.postcode.trim() ? address?.postcode || account?.postcode || current.postcode : current.postcode,
+      };
+    });
+    setAddingAddress(false);
+  }
+
+  function persistCompanyDetails(patch: Partial<CorporateForm> = {}) {
+    const current = { ...form, ...patch };
+    const company = current.companyName.trim();
+    if (!company) return;
+    rememberClient(company, {
+      contactName: current.contactName,
+      email: current.contactEmail,
+      phone: current.contactPhone,
+      poReference: current.poReference,
+      dietaryNotes: current.dietaryNotes,
+    });
+  }
+
+  function saveAddedAddress() {
+    const company = form.companyName.trim();
+    if (!company) {
+      setFormError("Enter the company name before saving a delivery address.");
+      return;
+    }
+    const parsed = splitDeliveryAddress(addressDraft);
+    if (!parsed?.postcode) {
+      setFormError("Enter a full delivery address, including the postcode.");
+      return;
+    }
+    const address = { ...parsed, label: addressLabel.trim() || undefined };
+    rememberClient(company, {
+      contactName: form.contactName,
+      email: form.contactEmail,
+      phone: form.contactPhone,
+      poReference: form.poReference,
+      dietaryNotes: form.dietaryNotes,
+      address,
+    });
+    setForm((current) => ({
+      ...current,
+      addressLine: address.line,
+      city: address.city ?? "",
+      postcode: address.postcode,
+    }));
+    setAddressDraft("");
+    setAddressLabel("");
+    setAddingAddress(false);
+    setFormError("");
+  }
 
   function draftFromHistory(item: HistoricalOrderLine | SuggestedLine, key: string): DraftLine {
     const catalogItem = catalog.find((entry) => entry.id === item.catalogItemId);
@@ -1142,13 +1623,31 @@ export default function OpsDesk({
     setLines([]);
     setNotice("");
     setFormError("");
-    setTab("portal");
-    setForm((current) => ({ ...current, companyName: next.companyName ?? "" }));
+    setTab(next.canAccessOpsTabs ? "home" : "portal");
+    if (next.companyName) applyClientDetails(next.companyName, "replace");
+    else setForm((current) => ({ ...current, companyName: "" }));
+    if (next.canAccessOpsTabs) void refreshReadonlyWix();
+  }
+
+  async function refreshReadonlyWix() {
+    setWixSyncPending(true);
+    try {
+      const response = await fetch("/api/wix-readonly-sync", { method: "POST" });
+      const payload = (await response.json()) as ReadonlyPullResult;
+      if (payload.pulled && Array.isArray(payload.orders) && payload.orders.length > 0) {
+        setOrders((current) => mergePulledWixOrders(current, payload.orders));
+      }
+      setWixSyncNote(payload.reason || "The saved snapshot stays in place. No request was sent to Wix.");
+    } catch {
+      setWixSyncNote("Wix could not be reached. The saved snapshot stays in place. No write was sent.");
+    } finally {
+      setWixSyncPending(false);
+    }
   }
 
   function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const next = openPortalSession(corporateAccounts, loginCompany, loginUsername, loginPassword);
+    const next = openPortalSession(accounts, loginCompany, loginUsername, loginPassword);
     if (!next) {
       setLoginError("That company, username, and password do not match a local account.");
       return;
@@ -1158,7 +1657,7 @@ export default function OpsDesk({
 
   function signInStaff(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const next = openPortalSession(corporateAccounts, "", SARAH_SCONE_NAME, staffPassword);
+    const next = openPortalSession(accounts, "", SARAH_SCONE_NAME, staffPassword);
     if (!next?.canAccessOpsTabs) {
       setStaffError("That password does not match Sarah Scone.");
       return;
@@ -1166,9 +1665,32 @@ export default function OpsDesk({
     enterSession(next);
   }
 
+  function registerCompany(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = registerLocalCompany(registerForm);
+    if (!result.account) {
+      setLoginError(result.error);
+      return;
+    }
+    const next = openPortalSession([result.account, ...accounts], result.account.companyName, result.account.username, result.account.password);
+    if (!next) {
+      setLoginError("The company was saved, but sign-in did not open.");
+      return;
+    }
+    setLoginCompany(result.account.companyName);
+    setLoginUsername(result.account.username);
+    setLoginPassword("");
+    setRegistering(false);
+    enterSession(next);
+    if (result.generatedPassword) {
+      setNotice(`Signed in as ${companyLabel(result.account.companyName)}. The saved passcode for the next sign-in is welcome1. It stays in this browser.`);
+    }
+  }
+
   function signOut() {
     setSession(null);
     setAdminLogin(false);
+    setRegistering(false);
     setTab("portal");
     setLines([]);
     setNotice("");
@@ -1184,9 +1706,66 @@ export default function OpsDesk({
     );
   }
 
+  function draftKey(tierId: string): string {
+    return `${guestCount}:${tierId}`;
+  }
+
+  function linesFor(tier: MenuTierOption): SuggestedLine[] {
+    return menuDrafts[draftKey(tier.id)] ?? tier.lines;
+  }
+
+  function addMenuLine(tier: MenuTierOption) {
+    const name = linePick[tier.id] ?? "";
+    const item = catalog.find((entry) => entry.name === name);
+    if (!item) return;
+    const variant = [...item.priceVariants].sort((a, b) => a.price - b.price)[0];
+    if (!variant) return;
+    setMenuDrafts((current) => {
+      const base = current[draftKey(tier.id)] ?? tier.lines;
+      const existing = base.find((line) => line.name === item.name);
+      const next = existing
+        ? base.map((line) => (line.name === item.name ? { ...line, quantity: Math.min(99, line.quantity + 1) } : line))
+        : [
+            ...base,
+            {
+              catalogItemId: item.id,
+              name: item.name,
+              category: item.category,
+              imageUrl: item.imageUrl,
+              variant: variant.option,
+              quantity: 1,
+              unitPrice: variant.price,
+              reason: "Added as an extra line.",
+            },
+          ];
+      return { ...current, [draftKey(tier.id)]: next };
+    });
+  }
+
+  function saveTierAs(tier: MenuTierOption) {
+    const lines = linesFor(tier);
+    if (lines.length === 0) return;
+    const name = nextSavedMenuName(tier.label, guestCount, savedMenus);
+    const savedLines: SavedMenuLine[] = lines.map((line) => ({
+      name: line.name,
+      quantity: line.quantity,
+      catalogItemId: line.catalogItemId,
+      unitPrice: line.unitPrice,
+    }));
+    saveSavedMenu({
+      id: `${tier.id}-${guestCount}-${Date.now()}`,
+      name,
+      tier: tier.id,
+      covers: guestCount,
+      lines: savedLines,
+    });
+    setMenuSavedNote(`Saved as ${name}.`);
+  }
+
   function addTier(tier: MenuTierOption) {
-    if (!menuTiers || tier.lines.length === 0) return;
-    setLines(tier.lines.map((item, index) => draftFromHistory(item, `tier-${tier.id}-${menuTiers.headcount}-${index}`)));
+    const lines = linesFor(tier);
+    if (!menuTiers || lines.length === 0) return;
+    setLines(lines.map((item, index) => draftFromHistory(item, `tier-${tier.id}-${menuTiers.headcount}-${index}`)));
     setFormError("");
     setNotice(
       `Basket replaced with the ${tier.label} menu for ${menuTiers.headcount} people at ${gbp(tier.perPerson)} per person. Invoice Later is unchanged. Wix was not contacted.`,
@@ -1199,6 +1778,47 @@ export default function OpsDesk({
 
   function keepDraftStart(current: string | null): string {
     return current ?? seededStart;
+  }
+
+  function openPendingInvoice(orderId: string) {
+    setPendingInvoiceId(orderId);
+    openBackend("invoices");
+    window.setTimeout(() => document.getElementById("live-invoice")?.scrollIntoView({ block: "start" }), 50);
+  }
+
+  function inspectClient(name: string) {
+    const account = accounts.find((entry) => entry.companyName.toLowerCase() === name.trim().toLowerCase());
+    const canonical = account?.companyName ?? name;
+    setOpenClient(canonical);
+    applyClientDetails(canonical, "replace");
+    setTab("portal");
+    window.setTimeout(() => document.getElementById("client-file")?.scrollIntoView({ block: "start" }), 50);
+  }
+
+  async function takeReceiptPhoto(file: File) {
+    setReceiptNote("Reading the receipt.");
+    openBackend("receipts");
+    try {
+      setReceiptNote(await captureReceipt(file));
+    } catch {
+      setReceiptNote("The photo could not be saved. Try Scan a receipt again.");
+    }
+    window.setTimeout(() => document.getElementById("receipt-scanner")?.scrollIntoView({ block: "start" }), 50);
+  }
+
+  function openBookedOrder(order: { id: string; deliveryDate: string }) {
+    setDraftTouched(true);
+    setAppliedTouched(true);
+    setDraftPreset(null);
+    setChosenPreset(null);
+    setDraftStart(order.deliveryDate);
+    setDraftEnd(order.deliveryDate);
+    setChosenStart(order.deliveryDate);
+    setChosenEnd(order.deliveryDate);
+    setShowOutsideDates(false);
+    setOpenOrderId(order.id);
+    setTab("schedule");
+    window.setTimeout(() => document.getElementById(`order-${order.id}`)?.scrollIntoView({ block: "center" }), 50);
   }
 
   function showBookingDate(date: string) {
@@ -1325,7 +1945,7 @@ export default function OpsDesk({
       return;
     }
     if (form.fulfillment === "DELIVERY" && (!form.addressLine.trim() || !form.postcode.trim())) {
-      setFormError("Delivery needs an address and a postcode.");
+      setFormError("Choose a delivery address.");
       return;
     }
     if (!form.deliveryWindow.trim()) {
@@ -1341,15 +1961,16 @@ export default function OpsDesk({
       return;
     }
 
-    const order: UnifiedOrder = {
+    const order: UnifiedOrder = normalizeLocalOrder({
       ...draftOrder,
-      id: `CORP-${Date.now().toString(36).toUpperCase()}`,
+      id: linkedBookingId || `CORP-${Date.now().toString(36).toUpperCase()}`,
       companyName: form.companyName.trim(),
       contactName: form.contactName.trim(),
-    };
+    });
 
     submitting.current = true;
-    const result = dispatchMockWixOrder(order);
+    const pushed = pushCorporateOrderToWix(order);
+    const result = dispatchMockWixOrder(pushed.order);
     submitting.current = false;
     setQuota(getMockWixDispatchQuota());
 
@@ -1359,7 +1980,20 @@ export default function OpsDesk({
       return;
     }
 
-    setOrders((current) => [...current, result.order]);
+    setOrders((current) => [...current.filter((entry) => entry.id !== result.order.id), result.order]);
+    if (linkedBookingId) {
+      const lineNote = result.order.lineItems.map((line) => `${line.quantity} ${line.name}`).join("\n");
+      void syncBookingLines(linkedBookingId, lineNote);
+      setLinkedBookingId("");
+    }
+    rememberClient(result.order.companyName ?? form.companyName, {
+      contactName: form.contactName,
+      email: form.contactEmail,
+      phone: form.contactPhone,
+      poReference: form.poReference,
+      dietaryNotes: form.dietaryNotes,
+      address: form.fulfillment === "DELIVERY" ? { line: form.addressLine, city: form.city, postcode: form.postcode, country: "GB" } : null,
+    });
     setLines([]);
     setFormError("");
     setDraftTouched(true);
@@ -1371,7 +2005,7 @@ export default function OpsDesk({
     setChosenStart((current) => widenDate(current ?? seededStart, result.order.deliveryDate, "start"));
     setChosenEnd((current) => widenDate(current ?? seededEnd, result.order.deliveryDate, "end"));
     setNotice(
-      `Order ${result.order.id} is confirmed for ${formatDate(result.order.deliveryDate)}. It is on the Master Schedule and in the ingredient calculator. Wix was not contacted. ${result.callsRemaining} mock dispatch${result.callsRemaining === 1 ? "" : "es"} left in this hour.`,
+      `Order ${result.order.id} is confirmed for ${formatDate(result.order.deliveryDate)}. It is on the Master Schedule and in the ingredient calculator. ${pushed.reason} ${result.callsRemaining} mock dispatch${result.callsRemaining === 1 ? "" : "es"} left in this hour.`,
     );
   }
 
@@ -1382,7 +2016,7 @@ export default function OpsDesk({
 
   async function copyShoppingList() {
     try {
-      await navigator.clipboard.writeText(JSON.stringify(shoppingList, null, 2));
+      await navigator.clipboard.writeText(JSON.stringify(shoppingListExport(shoppingList), null, 2));
       setCopied(true);
       setCopyError("");
       window.setTimeout(() => setCopied(false), 2000);
@@ -1392,7 +2026,7 @@ export default function OpsDesk({
   }
 
   function downloadShoppingList() {
-    const blob = new Blob([JSON.stringify(shoppingList, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(shoppingListExport(shoppingList), null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -1445,8 +2079,147 @@ export default function OpsDesk({
     }
   }
 
+  const staff = Boolean(session?.canAccessOpsTabs);
+  const menuPrices = new Map(websiteCatalog.items.map((item) => [item.name.trim().toLowerCase(), item.price]));
+  const quietDates = datesReady
+    ? [0, 1, 2, 3, 4, 5, 6]
+        .map((offset) => addIsoDays(seededStart, offset))
+        .filter((date) => !orders.some((order) => order.deliveryDate === date && order.orderStatus !== "CANCELED"))
+        .slice(0, 3)
+    : [];
+  const deskWarnings = useMemo(() => {
+    if (!staff) return [];
+    const prices = new Map(websiteCatalog.items.map((item) => [item.name.trim().toLowerCase(), item.price]));
+    return buildDeskWarnings({
+      orders,
+      recipes: editableRecipes,
+      catalogue,
+      stock: stockOnHand,
+      prices,
+      todayIso: datesReady ? seededStart : "",
+      bakeSettings,
+      soloMinutes,
+      mileageRate: mileage.rate,
+      mileOverrides: mileage.overrides,
+      dayLabour,
+    }).warnings;
+  }, [bakeSettings, catalogue, datesReady, dayLabour, editableRecipes, mileage.overrides, mileage.rate, orders, seededStart, soloMinutes, staff, stockOnHand, websiteCatalog.items]);
+  const warningLines = useMemo(
+    () => deskWarnings.map((warning) => `${warning.title}. ${warning.detail}`),
+    [deskWarnings],
+  );
+
+  function addPlainItem(item: MenuItem, quantity: number) {
+    const variant = item.priceVariants[0];
+    const qty = Math.min(99, Math.max(1, Math.floor(quantity) || 1));
+    if (!variant) return;
+    setLines((current) => [
+      ...current,
+      {
+        key: `${item.id}-plain-${current.length + 1}`,
+        catalogItemId: item.id,
+        name: item.name,
+        imageUrl: item.imageUrl,
+        variant: variant.option,
+        quantity: qty,
+        unitPrice: variant.price,
+        modifiers: defaultModifiers(item),
+      },
+    ]);
+    setFormError("");
+  }
+
+  function openMorrisonsLinks() {
+    const links = shoppingList.filter((item) => item.trolleyPacks > 0).map((item) => item.morrisonsUrl).filter(Boolean);
+    if (links.length === 0) {
+      setCopyError("Every Morrisons line is already covered. Nothing to open.");
+      return;
+    }
+    const text = links.join("\n");
+    let blocked = 0;
+    for (const link of links.slice(0, 8)) {
+      const opened = window.open(link, "_blank");
+      if (opened) opened.opener = null;
+      else blocked += 1;
+    }
+    void navigator.clipboard.writeText(text).catch(() => {
+      setCopyError("Clipboard was blocked. The links are still listed on each row.");
+    });
+    setOrderNote(
+      blocked > 0
+        ? `${blocked} tabs were blocked. Allow pop-ups for this site, or use the copied list and open each row link.`
+        : "Opened the Morrisons links that the browser allowed. The full link list is on the clipboard.",
+    );
+  }
+
   return (
-    <div className="scheme-light min-h-full flex-1 bg-[#f3eadc] text-[#2c241c]" suppressHydrationWarning>
+    <div className={`scheme-light min-h-full flex-1 bg-[#f3eadc] text-[#2c241c] ${staff ? "lg:pl-64" : ""}`} suppressHydrationWarning>
+      {staff ? (
+        <aside className="no-print border-b border-[#e4d5c3] bg-[#fffaf3] lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:border-r lg:border-b-0">
+          <div className="px-4 py-4">
+            <p className="text-xs font-semibold tracking-[0.16em] text-[#7d3044] uppercase">Scone Tea Party Ltd</p>
+            <p className="text-sm font-semibold">Sarah&apos;s desk</p>
+          </div>
+          <nav className="flex gap-1 overflow-x-auto px-2 pb-3 lg:block lg:space-y-1 lg:px-2" aria-label="Desk pages">
+            {STAFF_LINKS.slice(0, 4).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === item.id ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
+                onClick={() => openPage(item.id)}
+              >
+                {item.label}
+                {item.id === "warnings" && warningCount > 0 ? ` (${warningCount})` : ""}
+              </button>
+            ))}
+            <p className="px-3 pt-4 pb-1 text-xs font-semibold tracking-[0.12em] text-[#7d3044] uppercase">Ordering and shopping lists</p>
+            <button
+              type="button"
+              className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === "trolley" ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
+              onClick={() => openPage("trolley")}
+            >
+              Morrisons shopping list
+            </button>
+            <button
+              type="button"
+              className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === "cups" ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
+              onClick={() => openPage("cups")}
+            >
+              Cups Direct
+            </button>
+            <button
+              type="button"
+              className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === "add-supplier" ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
+              onClick={() => openPage("add-supplier")}
+            >
+              Add new supplier
+            </button>
+            {supplierNames(savedSuppliers).map((name) => (
+              <button
+                key={name}
+                type="button"
+                className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === "supplier" && supplierPage === name ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
+                onClick={() => {
+                  setSupplierPage(name);
+                  openPage("supplier");
+                }}
+              >
+                {name}
+              </button>
+            ))}
+            {STAFF_LINKS.slice(4).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === item.id ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
+                onClick={() => openPage(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+        </aside>
+      ) : null}
       <p className="no-print bg-[#7d3044] px-4 py-2 text-center text-sm font-semibold text-white">
         {`Private read-only test deployment. Menus, pictures, and orders come from the saved snapshot. This site does not change the live Wix site.`}
       </p>
@@ -1463,50 +2236,161 @@ export default function OpsDesk({
             </p>
           </div>
         </div>
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 pb-4 sm:px-6">
+          <nav ref={navRef} className={`${staff ? "hidden" : "flex"} flex-wrap gap-2`} aria-label="Ops desk sections">
+            {navGroups.map((group) => {
+              const active = group.items.some((item) => item.id === tab);
+              const open = openMenu === group.id;
+              return (
+                <div key={group.id} className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-haspopup="menu"
+                    className={`rounded-full px-4 py-2 text-sm font-semibold ${
+                      active ? "bg-[#7d3044] text-white" : "border border-[#e4d5c3] bg-white text-[#2c241c] hover:bg-[#fffaf3]"
+                    }`}
+                    onClick={() => setOpenMenu(open ? null : group.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") setOpenMenu(null);
+                      if (event.key === "ArrowDown") {
+                        event.preventDefault();
+                        setOpenMenu(group.id);
+                        const menu = event.currentTarget.parentElement?.querySelector("[role='menu']");
+                        const first = menu?.querySelector("button");
+                        if (first instanceof HTMLButtonElement) window.setTimeout(() => first.focus(), 0);
+                      }
+                    }}
+                  >
+                    {group.label}
+                  </button>
+                  {open ? (
+                    <div role="menu" aria-label={group.label} className="absolute left-0 z-20 mt-2 min-w-64 rounded-lg border border-[#e4d5c3] bg-white p-1 shadow-lg">
+                      {group.items.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="menuitem"
+                          className={`flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm font-semibold ${
+                            tab === item.id ? "bg-[#f6ebe3] text-[#7d3044]" : "text-[#2c241c] hover:bg-[#fffaf3]"
+                          }`}
+                          onClick={() => openPage(item.id)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                              setOpenMenu(null);
+                              return;
+                            }
+                            const buttons = Array.from(event.currentTarget.parentElement?.querySelectorAll("[role='menuitem']") ?? []);
+                            const index = buttons.indexOf(event.currentTarget);
+                            if (event.key === "ArrowDown" && index >= 0) {
+                              event.preventDefault();
+                              const next = buttons[index + 1];
+                              if (next instanceof HTMLButtonElement) next.focus();
+                            }
+                            if (event.key === "ArrowUp" && index > 0) {
+                              event.preventDefault();
+                              const previous = buttons[index - 1];
+                              if (previous instanceof HTMLButtonElement) previous.focus();
+                            }
+                          }}
+                        >
+                          <span>{item.label}</span>
+                          {item.id === "warnings" && warningCount > 0 ? (
+                            <span className="rounded-full bg-[#7d3044] px-2 py-0.5 text-xs font-semibold text-white">{warningCount}</span>
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </nav>
+          <div className="ml-auto flex flex-col items-stretch gap-2 sm:items-end">
+            {staff ? (
+              <>
+                <input
+                  ref={receiptCameraRef}
+                  className="hidden"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  aria-label="Scan a receipt photo"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) void takeReceiptPhoto(file);
+                  }}
+                />
+                <button type="button" className="text-sm font-semibold text-[#7d3044] underline" onClick={() => receiptCameraRef.current?.click()}>
+                  Scan a receipt
+                </button>
+              </>
+            ) : null}
+            {session ? (
+              <button type="button" className={secondaryClass} onClick={signOut}>
+                <LogOut aria-hidden="true" size={16} />
+                Sign out
+              </button>
+            ) : null}
+          </div>
+        </div>
       </header>
 
       <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-        <div className="no-print flex flex-wrap gap-2" role="tablist" aria-label="Ops desk sections">
-          {visibleTabs.map((item) => {
-            const selected = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setTab(item.id)}
-                className={`rounded-full px-4 py-2 text-sm font-semibold ${
-                  selected
-                    ? "bg-[#7d3044] text-white"
-                    : "border border-[#e4d5c3] bg-white text-[#2c241c] hover:bg-[#fffaf3]"
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
 
         {tab === "portal" ? (
           <section className="mt-6" role="tabpanel" aria-label="Corporate Order Portal">
             {session ? (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#e4d5c3] bg-white px-4 py-3">
-                  <div>
-                    <p className="text-xs font-semibold tracking-[0.14em] text-[#7d3044] uppercase">Signed in</p>
-                    <p className="text-lg font-semibold">{session.displayName}</p>
-                    <p className="text-sm text-[#5c5146]">
-                      {session.canAccessOpsTabs
-                        ? "Staff session. Master Schedule, Warnings, calculators, Morrisons and Supplies, Website Menu Items, Overheads, and Business Overview are unlocked. Orders are not sent to Wix."
-                        : "This session stays in the browser. Orders are not sent to Wix."}
-                    </p>
-                  </div>
-                  <button type="button" className={secondaryClass} onClick={signOut}>
-                    <LogOut aria-hidden="true" size={16} />
-                    Sign out
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-xl font-semibold">Create an order</h2>
+                  {staff ? (
+                    <button type="button" className="text-sm font-semibold text-[#7d3044] underline" onClick={() => openBackend("invoices")}>
+                      Open invoices
+                    </button>
+                  ) : null}
                 </div>
+                {staff ? (
+                  <div id="client-file" className="mt-4 rounded-lg border border-[#e4d5c3] bg-white p-4">
+                    <h3 className="text-lg font-semibold">Open a corporate client</h3>
+                    <p className="mt-1 text-sm leading-6 text-[#5c5146]">
+                      Choose a saved company to raise an order or inspect the invoice terms stored for that client.
+                    </p>
+                    <label className="mt-3 block max-w-md text-sm">
+                      Client
+                      <select
+                        className={`${controlClass} mt-1`}
+                        value={openClient}
+                        onChange={(event) => {
+                          const name = event.target.value;
+                          if (!name) {
+                            setOpenClient("");
+                            return;
+                          }
+                          inspectClient(name);
+                        }}
+                      >
+                        <option value="">Choose a client</option>
+                        {accounts.map((account) => (
+                          <option key={account.companyName} value={account.companyName}>{companyLabel(account.companyName)}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {openClient ? (
+                      <p className="mt-3 text-sm leading-6 text-[#5c5146]">
+                        {(() => {
+                          const account = accounts.find((entry) => companyKey(entry.companyName) === companyKey(openClient));
+                          const label = companyLabel(account?.companyName || openClient);
+                          if (!account) return `${label}. Saved contact details and delivery addresses fill the order form.`;
+                          const saved = savedClients[companyKey(account.companyName)];
+                          const contact = saved?.contactName || account.contactName;
+                          return contact ? `${label}. ${contact}. Saved delivery addresses are listed on the order form.` : `${label}. Saved delivery addresses are listed on the order form.`;
+                        })()}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {session.companyName ? (
                 <>
@@ -1560,15 +2444,18 @@ export default function OpsDesk({
                     <h2 className="text-xl font-semibold">Menu generator</h2>
                     <p className="mt-1 text-sm font-semibold leading-6 text-[#7d3044]">{menuTiers.pastLabel}</p>
                     <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-                      {`${menuTiers.pastOrderCount} delivered orders from April onward set that benchmark. Basic, Standard, and Deluxe are priced for ${menuTiers.headcount} people from the saved menu.`}
+                      {`${menuTiers.pastOrderCount} delivered orders from April onward set the per-person benchmark. The lines start from Sarah's ${menuTiers.suggestionSize}-person Basic, Standard, and Deluxe suggestions, then move toward this client's past orders when those orders consistently add items or order more.`}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Headcount">
-                      {[20, 30, 40].map((count) => (
+                      {[10, 20, 30, 50].map((count) => (
                         <button
                           key={count}
                           type="button"
                           className={guestCount === count ? primaryClass : secondaryClass}
-                          onClick={() => setGuestCount(count)}
+                          onClick={() => {
+                            setGuestCount(count);
+                            setMenuDrafts({});
+                          }}
                         >
                           {count} people
                         </button>
@@ -1584,6 +2471,7 @@ export default function OpsDesk({
                           onChange={(event) => {
                             const next = Number(event.target.value);
                             setGuestCount(Number.isFinite(next) ? Math.min(500, Math.max(1, Math.round(next))) : 1);
+                            setMenuDrafts({});
                           }}
                         />
                       </label>
@@ -1595,10 +2483,11 @@ export default function OpsDesk({
                           <p className="mt-1 text-2xl font-semibold">{`${gbp(tier.perPerson)} per person`}</p>
                           <p className="mt-2 text-sm leading-6 text-[#5c5146]">{tier.blurb}</p>
                           <p className="mt-2 text-sm font-semibold leading-6">{tier.comparison}</p>
-                          <p className="mt-1 text-sm text-[#5c5146]">{`Menu total ${gbp(tier.total)}`}</p>
+                          {tier.adjustment ? <p className="mt-2 text-sm leading-6 text-[#7d3044]">{tier.adjustment}</p> : null}
+                          <p className="mt-1 text-sm text-[#5c5146]">{`Menu total ${gbp(linesFor(tier).reduce((sum, item) => sum + item.quantity * item.unitPrice, 0))}`}</p>
                           <ul className="mt-3 space-y-3">
-                            {tier.lines.map((item) => (
-                              <li key={`${tier.id}-${item.catalogItemId}`} className="flex gap-3">
+                            {linesFor(tier).map((item) => (
+                              <li key={`${tier.id}-${item.catalogItemId}-${item.name}`} className="flex gap-3">
                                 <FoodImage
                                   src={item.imageUrl}
                                   fallbackSrc={builtInImage(item.catalogItemId)}
@@ -1614,19 +2503,53 @@ export default function OpsDesk({
                               </li>
                             ))}
                           </ul>
-                          <button
-                            type="button"
-                            className={`${primaryClass} mt-4`}
-                            onClick={() => addTier(tier)}
-                            disabled={tier.lines.length === 0}
-                          >
-                            {`Add ${tier.label} menu to basket`}
-                          </button>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <select
+                              className={`${controlClass} min-w-40 flex-1`}
+                              value={linePick[tier.id] ?? ""}
+                              aria-label={`Add a line to ${tier.label}`}
+                              onChange={(event) => setLinePick((current) => ({ ...current, [tier.id]: event.target.value }))}
+                            >
+                              <option value="">Add a line</option>
+                              {catalog.map((item) => (
+                                <option key={item.id} value={item.name}>
+                                  {item.name}
+                                </option>
+                              ))}
+                            </select>
+                            <button type="button" className={secondaryClass} onClick={() => addMenuLine(tier)} disabled={!linePick[tier.id]}>
+                              Add line
+                            </button>
+                          </div>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <button type="button" className={secondaryClass} onClick={() => saveTierAs(tier)} disabled={linesFor(tier).length === 0}>
+                              {`Save as ${nextSavedMenuName(tier.label, guestCount, savedMenus)}`}
+                            </button>
+                            <button
+                              type="button"
+                              className={primaryClass}
+                              onClick={() => addTier(tier)}
+                              disabled={linesFor(tier).length === 0}
+                            >
+                              {`Add ${tier.label} menu to basket`}
+                            </button>
+                          </div>
                         </article>
                       ))}
                     </div>
+                    {menuSavedNote ? <p className="mt-3 text-sm font-semibold text-[#7d3044]">{menuSavedNote}</p> : null}
+                    {savedMenus.length > 0 ? (
+                      <div className="mt-4">
+                        <h3 className="text-sm font-semibold">Saved menus</h3>
+                        <ul className="mt-2 space-y-1 text-sm">
+                          {savedMenus.map((menu) => (
+                            <li key={menu.id}>{`${menu.name} · ${menu.lines.length} lines`}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                     <p className="mt-3 text-xs text-[#5c5146]">
-                      Adding a menu replaces the basket. Checkout stays Invoice Later and is not sent to Wix.
+                      Adding a menu replaces the basket. Save as keeps the menu in this browser. Checkout stays Invoice Later and is not sent to Wix.
                     </p>
                   </div>
                 ) : null}
@@ -1676,7 +2599,9 @@ export default function OpsDesk({
                 />
               </label>
               <p className="mt-2 text-xs text-[#5c5146]">
-                {catalogSource === "menu"
+                {staff
+                  ? "Text list in the same section order as the company menu. Orders are not sent to Wix."
+                  : catalogSource === "menu"
                   ? "Every visible item from the saved website menu. Pictures are stored on this machine. Orders are not sent to Wix."
                   : catalogSource === "snapshot"
                     ? "Menu mapped from the local Wix snapshot. Orders still stay on this machine."
@@ -1697,6 +2622,37 @@ export default function OpsDesk({
                     <h2 id={`section-${group.section.replace(/\s+/g, "-")}`} className="text-xl font-semibold">
                       {group.section}
                     </h2>
+                    {staff ? (
+                      <ul className="mt-3 divide-y divide-[#eadfce] rounded-lg border border-[#e4d5c3] bg-white">
+                        {group.items.map((item) => (
+                          <li key={item.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                            <span className="min-w-0 flex-1 font-medium">{item.name}</span>
+                            <span className="text-sm font-semibold">{priceLabel(item)}</span>
+                            <input
+                              className="w-16 rounded-md border border-[#e4d5c3] px-2 py-1 text-sm"
+                              type="number"
+                              min={1}
+                              max={99}
+                              defaultValue={1}
+                              aria-label={`Quantity for ${item.name}`}
+                              id={`qty-${item.id}`}
+                            />
+                            <button
+                              type="button"
+                              className={secondaryClass}
+                              onClick={() => {
+                                const field = document.getElementById(`qty-${item.id}`);
+                                const quantity = field instanceof HTMLInputElement ? Number(field.value) : 1;
+                                if (needsCustomize(item)) openItem(item);
+                                else addPlainItem(item, quantity);
+                              }}
+                            >
+                              {needsCustomize(item) ? "Options" : "Add"}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                       {group.items.map((item) => (
                         <article key={item.id} className="flex flex-col overflow-hidden rounded-lg border border-[#e4d5c3] bg-white">
@@ -1719,6 +2675,7 @@ export default function OpsDesk({
                         </article>
                       ))}
                     </div>
+                    )}
                   </section>
                 ))}
                 {groupedMenu.length === 0 ? (
@@ -1840,20 +2797,68 @@ export default function OpsDesk({
                     {form.fulfillment === "DELIVERY" ? (
                       <>
                         <Field label="Delivery address">
-                          <textarea
-                            className={`${controlClass} min-h-20`}
-                            value={form.addressLine}
-                            onChange={(event) => updateForm("addressLine", event.target.value)}
-                          />
-                        </Field>
-                        <Field label="Postcode">
-                          <input
+                          <select
                             className={controlClass}
-                            value={form.postcode}
-                            onChange={(event) => updateForm("postcode", event.target.value)}
-                            autoComplete="postal-code"
-                          />
+                            value={selectedAddress ? addressKey(selectedAddress) : ""}
+                            onChange={(event) => {
+                              const chosen = clientRecord.addresses.find((address) => addressKey(address) === event.target.value);
+                              if (!chosen) return;
+                              setForm((current) => ({ ...current, addressLine: chosen.line, city: chosen.city ?? "", postcode: chosen.postcode }));
+                            }}
+                          >
+                            <option value="">Choose a delivery address</option>
+                            {clientRecord.addresses.map((address) => (
+                              <option key={`${address.label ?? ""}|${addressKey(address)}`} value={addressKey(address)}>
+                                {formatAddress(address)}
+                              </option>
+                            ))}
+                          </select>
                         </Field>
+                        {companyKey(form.companyName) === "biocomposits" ? (
+                          <p className="-mt-2 text-xs leading-5 text-[#5c5146]">
+                            IC5 and IC4 are both saved. Pick one here, or add another address such as IC6.
+                          </p>
+                        ) : null}
+                        {addingAddress ? (
+                          <div className="space-y-3 rounded-md border border-[#e4d5c3] bg-white p-3">
+                            <Field label="Short label">
+                              <input
+                                className={controlClass}
+                                value={addressLabel}
+                                onChange={(event) => setAddressLabel(event.target.value)}
+                                placeholder="IC6"
+                              />
+                            </Field>
+                            <Field label="Full address">
+                              <textarea
+                                className={`${controlClass} min-h-20`}
+                                value={addressDraft}
+                                onChange={(event) => setAddressDraft(event.target.value)}
+                                placeholder="Street, town, postcode"
+                              />
+                            </Field>
+                            <div className="flex flex-wrap gap-3">
+                              <button type="button" className="rounded-md bg-[#7d3044] px-3 py-2 text-sm font-semibold text-white" onClick={saveAddedAddress}>
+                                Save address
+                              </button>
+                              <button
+                                type="button"
+                                className="text-sm font-semibold text-[#7d3044] underline"
+                                onClick={() => {
+                                  setAddingAddress(false);
+                                  setAddressDraft("");
+                                  setAddressLabel("");
+                                }}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button type="button" className="text-sm font-semibold text-[#7d3044] underline" onClick={() => setAddingAddress(true)}>
+                            Add delivery address
+                          </button>
+                        )}
                       </>
                     ) : (
                       <p className="text-sm text-[#5c5146]">Collected from Knutton. No delivery address is needed.</p>
@@ -1862,7 +2867,13 @@ export default function OpsDesk({
                       <input
                         className={controlClass}
                         value={form.companyName}
-                        onChange={(event) => updateForm("companyName", event.target.value)}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          const known = canonicalCompany(value);
+                          if (known && companyKey(known) !== companyKey(form.companyName)) applyClientDetails(known, "replace");
+                          else if (known) applyClientDetails(known, "empty");
+                          else updateForm("companyName", value);
+                        }}
                         autoComplete="organization"
                         readOnly={Boolean(session?.companyName)}
                       />
@@ -1881,7 +2892,11 @@ export default function OpsDesk({
                       <input
                         className={controlClass}
                         value={form.contactName}
-                        onChange={(event) => updateForm("contactName", event.target.value)}
+                        onChange={(event) => {
+                          const contactName = event.target.value;
+                          updateForm("contactName", contactName);
+                          persistCompanyDetails({ contactName });
+                        }}
                         autoComplete="name"
                       />
                     </Field>
@@ -1890,7 +2905,11 @@ export default function OpsDesk({
                         className={controlClass}
                         type="email"
                         value={form.contactEmail}
-                        onChange={(event) => updateForm("contactEmail", event.target.value)}
+                        onChange={(event) => {
+                          const contactEmail = event.target.value;
+                          updateForm("contactEmail", contactEmail);
+                          persistCompanyDetails({ contactEmail });
+                        }}
                         autoComplete="email"
                       />
                     </Field>
@@ -1899,7 +2918,11 @@ export default function OpsDesk({
                         className={controlClass}
                         type="tel"
                         value={form.contactPhone}
-                        onChange={(event) => updateForm("contactPhone", event.target.value)}
+                        onChange={(event) => {
+                          const contactPhone = event.target.value;
+                          updateForm("contactPhone", contactPhone);
+                          persistCompanyDetails({ contactPhone });
+                        }}
                         autoComplete="tel"
                       />
                     </Field>
@@ -1913,7 +2936,7 @@ export default function OpsDesk({
                     </Field>
                     <div className="rounded-md border border-[#e7c9a1] bg-[#fff8ee] px-3 py-2">
                       <p className="text-xs font-semibold tracking-wide text-[#8a4b12] uppercase">Payment method</p>
-                      <p className="mt-1 text-sm font-semibold">Invoice Later (B2B Account — NOT_PAID)</p>
+                      <p className="mt-1 text-sm font-semibold">Invoice Later (B2B Account, NOT_PAID)</p>
                       <p className="text-xs leading-5 text-[#5c5146]">Locked for corporate orders.</p>
                     </div>
                   </div>
@@ -1924,38 +2947,15 @@ export default function OpsDesk({
                     </p>
                   ) : null}
 
-                  <details className="rounded-md border border-[#e4d5c3] bg-[#2c241c] p-3 text-[#f6efe4]">
-                    <summary className="cursor-pointer text-sm font-semibold text-[#e7c27a]">
-                      Wix Create Order payload preview
-                    </summary>
-                    {payload ? (
-                      <>
-                        <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                          <div>
-                            <dt className="text-[#cbbba6]">Channel</dt>
-                            <dd className="font-semibold">{payload.order.channelInfo.type}</dd>
-                          </div>
-                          <div>
-                            <dt className="text-[#cbbba6]">Payment</dt>
-                            <dd className="font-semibold">{payload.order.paymentStatus}</dd>
-                          </div>
-                          <div className="col-span-2">
-                            <dt className="text-[#cbbba6]">Catalog app id</dt>
-                            <dd className="font-mono text-[11px] break-all">
-                              {payload.order.lineItems[0]?.catalogReference.appId}
-                            </dd>
-                          </div>
-                        </dl>
-                        <pre className="mt-3 max-h-64 overflow-auto text-[11px] leading-5">{JSON.stringify(payload, null, 2)}</pre>
-                      </>
-                    ) : (
-                      <p className="mt-2 text-sm text-[#f0e4d4]">Add a line to build the Create Order body.</p>
-                    )}
-                  </details>
-
                   <button type="submit" className={`${primaryClass} w-full`} disabled={quota.remaining <= 0}>
                     Submit Corporate Order (Invoice Later)
                   </button>
+                  <button type="button" className={`${secondaryClass} w-full`} disabled>
+                    Push this order to Wix
+                  </button>
+                  <p className="text-xs text-[#5c5146]">
+                    Live Wix writes are off. This button stays locked. Saving here does not change the live Wix site.
+                  </p>
                   <p className="text-xs text-[#5c5146]">
                     {quota.remaining} of {quota.limit} mock dispatches left in this rolling hour.
                   </p>
@@ -2086,7 +3086,7 @@ export default function OpsDesk({
                       </button>
                     </div>
                     <button type="button" className={primaryClass} onClick={addModalItem}>
-                      Add to Order — {gbp(modalLineTotal)}
+                      Add to Order: {gbp(modalLineTotal)}
                     </button>
                   </div>
                 </div>
@@ -2098,7 +3098,7 @@ export default function OpsDesk({
                 <div>
                   <h2 className="text-xl font-semibold">Admin login</h2>
                   <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-                    {`Sign in as ${SARAH_SCONE_NAME} to open the Master Schedule, Warnings, ingredient calculator, Morrisons trolley, Morrisons and Supplies, Website Menu Items, Overheads, Business Overview, and corporate accounts. Password ${SARAH_SCONE_PASSWORD}. Nothing on this form is sent to Wix.`}
+                    {`Sign in as ${SARAH_SCONE_NAME} to open Corporate customers, Orders, warnings and summaries, Items and ingredients, and Business overview. Password ${SARAH_SCONE_PASSWORD}. Nothing on this form is sent to Wix.`}
                   </p>
                 </div>
                 <Field label="Name">
@@ -2127,12 +3127,63 @@ export default function OpsDesk({
                 </button>
               </form>
             ) : (
-              <div className="mx-auto grid max-w-4xl gap-4 lg:grid-cols-2">
+              <div className="mx-auto max-w-lg">
+                {registering ? (
+                  <form onSubmit={registerCompany} className="space-y-4 rounded-lg border border-[#e4d5c3] bg-white p-5">
+                    <div>
+                      <h2 className="text-xl font-semibold">Register a company</h2>
+                      <p className="mt-1 text-sm leading-6 text-[#5c5146]">
+                        This adds a test company in this browser and signs it in. Nothing on this form is sent to Wix.
+                      </p>
+                    </div>
+                    <Field label="Company name">
+                      <input className={controlClass} value={registerForm.companyName} onChange={(event) => setRegisterForm((current) => ({ ...current, companyName: event.target.value }))} />
+                    </Field>
+                    <Field label="Contact name">
+                      <input className={controlClass} value={registerForm.contactName} onChange={(event) => setRegisterForm((current) => ({ ...current, contactName: event.target.value }))} />
+                    </Field>
+                    <Field label="Contact email">
+                      <input className={controlClass} type="email" value={registerForm.email} onChange={(event) => setRegisterForm((current) => ({ ...current, email: event.target.value }))} />
+                    </Field>
+                    <Field label="Delivery area">
+                      <input className={controlClass} value={registerForm.area} onChange={(event) => setRegisterForm((current) => ({ ...current, area: event.target.value }))} />
+                    </Field>
+                    <Field label="Postcode">
+                      <input className={controlClass} value={registerForm.postcode} onChange={(event) => setRegisterForm((current) => ({ ...current, postcode: event.target.value }))} />
+                    </Field>
+                    <Field label="Username">
+                      <input className={controlClass} value={registerForm.username} onChange={(event) => setRegisterForm((current) => ({ ...current, username: event.target.value }))} autoComplete="username" />
+                    </Field>
+                    <p className="-mt-2 text-xs text-[#5c5146]">Leave the username blank to use a short name from the company.</p>
+                    <Field label="Passcode">
+                      <input className={controlClass} type="password" value={registerForm.password} onChange={(event) => setRegisterForm((current) => ({ ...current, password: event.target.value }))} autoComplete="new-password" />
+                    </Field>
+                    <p className="-mt-2 text-xs text-[#5c5146]">Leave the passcode blank to sign in now and use welcome1 next time.</p>
+                    {loginError ? (
+                      <p role="alert" className="rounded-md border border-[#e7b4ae] bg-[#fff1ef] px-3 py-2 text-sm text-[#8a2b2b]">
+                        {loginError}
+                      </p>
+                    ) : null}
+                    <button type="submit" className={`${primaryClass} w-full`}>
+                      Create company and sign in
+                    </button>
+                    <button
+                      type="button"
+                      className="text-sm font-semibold text-[#7d3044] underline"
+                      onClick={() => {
+                        setRegistering(false);
+                        setLoginError("");
+                      }}
+                    >
+                      Back to sign in
+                    </button>
+                  </form>
+                ) : (
                 <form onSubmit={signIn} className="space-y-4 rounded-lg border border-[#e4d5c3] bg-white p-5">
                   <div>
                     <h2 className="text-xl font-semibold">Company sign in</h2>
                     <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-                      Choose Biocomposits, Leoni, or Codeweavers. Demo access is username {LOCAL_PORTAL_USERNAME} and
+                      Choose a company already saved in this browser. Demo access is username {LOCAL_PORTAL_USERNAME} and
                       password {LOCAL_PORTAL_PASSWORD}. Nothing on this form is sent to Wix.
                     </p>
                   </div>
@@ -2142,9 +3193,9 @@ export default function OpsDesk({
                       value={loginCompany}
                       onChange={(event) => setLoginCompany(event.target.value)}
                     >
-                      {corporateAccounts.map((account) => (
+                      {accounts.map((account) => (
                         <option key={account.companyName} value={account.companyName}>
-                          {account.companyName}
+                          {companyLabel(account.companyName)}
                         </option>
                       ))}
                     </select>
@@ -2176,17 +3227,70 @@ export default function OpsDesk({
                   <button type="submit" className={`${primaryClass} w-full`}>
                     Sign in
                   </button>
-                </form>
-                <div className="flex items-start rounded-lg border border-[#e4d5c3] bg-[#fffaf3] p-5">
-                  <button type="button" className="text-base font-semibold text-[#7d3044] underline" onClick={() => setAdminLogin(true)}>
+                  <button
+                    type="button"
+                    className="w-full rounded-md border border-[#7d3044] px-3 py-2 text-sm font-semibold text-[#7d3044]"
+                    onClick={() => {
+                      setRegistering(true);
+                      setLoginError("");
+                    }}
+                  >
+                    Register / Sign up
+                  </button>
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-[#8a8178] underline"
+                    onClick={() => {
+                      setAdminLogin(true);
+                      setRegistering(false);
+                      setLoginError("");
+                    }}
+                  >
                     Admin login
                   </button>
-                </div>
+                </form>
+                )}
               </div>
             )}
           </section>
         ) : null}
 
+
+        {staff && tab === "home" ? (
+          <>
+            <DashboardHome
+              todayIso={datesReady ? seededStart : ""}
+              orders={orders}
+              menuPrices={menuPrices}
+              warnedOrderIds={warnedOrderIds}
+              warningCount={warningCount}
+              warningsSoon={
+                Boolean(datesReady && seededStart) &&
+                (orders.some(
+                  (order) =>
+                    warnedOrderIds.includes(order.id) &&
+                    order.deliveryDate >= seededStart &&
+                    order.deliveryDate <= addIsoDays(seededStart, 6),
+                ) ||
+                  warningLines.some((line) => /short|clash|overlap/i.test(line)))
+              }
+              lowMargin={lowMarginItems}
+              onOpen={openPage}
+              onOpenOrder={openBookedOrder}
+            />
+            <div className="mt-4 grid gap-4">
+              <GuardianPanel warnings={deskWarnings} orderCount={orders.length} shortStock={shoppingList.filter((item) => item.netToBuy > 0).length} />
+              <AssistantPanel todayIso={datesReady ? seededStart : ""} orders={orders} recipes={editableRecipes} catalogue={catalogue} stock={stockOnHand} />
+              <WixAnalyticsCard
+                orders={orders}
+                menuPrices={menuPrices}
+                syncNote={wixSyncNote}
+                syncPending={wixSyncPending}
+                onSync={() => void refreshReadonlyWix()}
+              />
+            </div>
+          </>
+        ) : null}
 
         {session?.canAccessOpsTabs && tab === "schedule" ? (
           <section className="mt-6" role="tabpanel" aria-label="Master Schedule and Printout">
@@ -2198,7 +3302,10 @@ export default function OpsDesk({
             </div>
 
             <div className="no-print mb-3">
-              <SnapshotBadge status={snapshotStatus} />
+              <h2 className="text-xl font-semibold">Schedules & printouts</h2>
+              <div className="mt-3">
+                <SnapshotBadge status={snapshotStatus} />
+              </div>
             </div>
 
             <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -2254,6 +3361,20 @@ export default function OpsDesk({
             <p className="no-print mt-2 text-xs leading-5 text-[#5c5146]">
               In the print dialog, turn off headers and footers so each A4 page is just the cards.
             </p>
+            <div className="no-print mt-3">
+              <p className="text-sm leading-6 text-[#5c5146]">
+                At 19:00 London time the desk takes that day&apos;s boxes, pots, and ingredients off stock for every active order. Canceled orders are left out. Each day and each order is settled once.
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button type="button" className={secondaryClass} onClick={settleNow}>
+                  Settle used stock
+                </button>
+                {settleNote ? <p className="text-sm text-[#5c5146]">{settleNote}</p> : null}
+              </div>
+              {Object.keys(desk.settledDate).length > 0 ? (
+                <p className="mt-2 text-xs leading-5 text-[#5c5146]">{`Settled: ${Object.keys(desk.settledDate).sort().map((date) => formatDate(date)).join(", ")}.`}</p>
+              ) : null}
+            </div>
             <p className="mt-3 text-sm font-semibold text-[#2c241c]">
               {datesReady
                 ? `Applied: ${formatDate(appliedStart)} to ${formatDate(appliedEnd)}.${appliedRangeNote(appliedPreset)}`
@@ -2373,7 +3494,15 @@ export default function OpsDesk({
                     return (
                       <Fragment key={order.id}>
                         <tr
-                          className={`border-b border-[#f0e6d8] align-top ${isCanceledOrder(order) ? "bg-[#fff1ef] text-[#6d6256]" : ""}`}
+                          id={`order-${order.id}`}
+                          className="border-b border-[#f0e6d8] align-top"
+                          style={
+                            warnedOrderIds.includes(order.id)
+                              ? { backgroundColor: "#fff1ef", color: "#8a2b2b" }
+                              : isCanceledOrder(order)
+                                ? { backgroundColor: "#fff1ef", color: "#6d6256" }
+                                : undefined
+                          }
                         >
                           <td className="px-3 py-3">
                             <button
@@ -2390,25 +3519,43 @@ export default function OpsDesk({
                             <p>{order.deliveryWindow}</p>
                           </td>
                           <td className="px-3 py-3">
-                            <p className="font-medium">{order.companyName ?? order.contactName}</p>
+                            {staff && order.companyName && accounts.some((entry) => entry.companyName.toLowerCase() === order.companyName?.toLowerCase()) ? (
+                              <button type="button" className="font-medium text-[#7d3044] underline" onClick={() => inspectClient(order.companyName ?? "")}>
+                                {order.companyName}
+                              </button>
+                            ) : (
+                              <p className="font-medium">{order.companyName ?? order.contactName}</p>
+                            )}
                             <p className="text-[#5c5146]">{order.contactName}</p>
                           </td>
                           <td className="px-3 py-3">
-                            {orderItemCount(order)} item{orderItemCount(order) === 1 ? "" : "s"}
-                            {guests > 0 ? ` · ${guests} guests` : ""}
+                            <p>
+                              {orderItemCount(order)} item{orderItemCount(order) === 1 ? "" : "s"}
+                              {guests > 0 ? ` · ${guests} guests` : ""}
+                            </p>
+                            <p className="mt-1 font-semibold">
+                              {gbp(order.lineItems.reduce((sum, line) => {
+                                const menuPrice = menuPrices.get(line.name.trim().toLowerCase()) ?? 0;
+                                const unit = line.unitPrice > 0 ? line.unitPrice : menuPrice;
+                                return sum + line.quantity * unit;
+                              }, 0))}
+                            </p>
                           </td>
                           <td className="px-3 py-3">
                             <div className="flex flex-col items-start gap-2">
                               <SourceBadge source={order.source} />
                               <CancelBadge order={order} />
-                              <PaymentBadge status={order.paymentStatus} />
+                              <PaymentBadge
+                                status={order.paymentStatus}
+                                onPending={order.paymentStatus === "PAID" ? undefined : () => openPendingInvoice(order.id)}
+                              />
                               {isCanceledOrder(order) ? null : (
                                 <button
                                   type="button"
                                   className="rounded-md border border-[#d7c4b0] bg-white px-2 py-1 text-xs font-semibold"
                                   onClick={() => toggleOrderComplete(order)}
                                 >
-                                  {desk.completed[order.id] ? "Completed — undo" : "Mark completed"}
+                                  {desk.completed[order.id] ? "Completed, undo" : "Mark completed"}
                                 </button>
                               )}
                             </div>
@@ -2438,7 +3585,10 @@ export default function OpsDesk({
                                   <p>{order.id}{order.poReference ? ` · ${order.poReference}` : ""}</p>
                                   <div className="mt-2 flex flex-wrap gap-2">
                                     <CancelBadge order={order} />
-                                    <PaymentBadge status={order.paymentStatus} />
+                                    <PaymentBadge
+                                      status={order.paymentStatus}
+                                      onPending={order.paymentStatus === "PAID" ? undefined : () => openPendingInvoice(order.id)}
+                                    />
                                   </div>
                                   <p className="mt-3 font-semibold">Notes</p>
                                   <p>{order.dietaryNotes || "No notes recorded."}</p>
@@ -2449,12 +3599,19 @@ export default function OpsDesk({
                                 {order.lineItems.map((line, index) => (
                                   <li key={`${order.id}-${index}`}>
                                     {line.quantity}× {line.name}
-                                    {line.variant ? ` — ${line.variant}` : ""}
-                                    {line.modifiers ? ` — ${modifierText(line.modifiers)}` : ""}
-                                    {line.specialInstructions ? ` — Note: ${line.specialInstructions}` : ""}
+                                    {line.variant ? `, ${line.variant}` : ""}
+                                    {line.modifiers ? `, ${modifierText(line.modifiers)}` : ""}
+                                    {line.specialInstructions ? `, Note: ${line.specialInstructions}` : ""}
                                   </li>
                                 ))}
                               </ul>
+                              <p className="mt-2 text-sm font-semibold">
+                                {`Order value ${gbp(order.lineItems.reduce((sum, line) => {
+                                  const menuPrice = menuPrices.get(line.name.trim().toLowerCase()) ?? 0;
+                                  const unit = line.unitPrice > 0 ? line.unitPrice : menuPrice;
+                                  return sum + line.quantity * unit;
+                                }, 0))}`}
+                              </p>
                               <p className="mt-3 text-sm font-semibold">Baking for this order</p>
                               {isCanceledOrder(order) ? (
                                 <p className="mt-1 text-sm text-[#5c5146]">This order is canceled, so it is left out of the bake and the electricity cost.</p>
@@ -2486,39 +3643,161 @@ export default function OpsDesk({
               </table>
             </div>
 
-            <h2 className="print-kitchen mt-8 text-lg font-semibold">What is being baked</h2>
+            <h2 className="print-kitchen mt-8 text-lg font-semibold">Daily summary</h2>
             <p className="print-kitchen mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-              {`Each day groups compatible items from every order into shared oven batches. One oven holds ${TRAYS_PER_OVEN} trays. Both ovens together hold ${TRAYS_BOTH_OVENS}. A shared batch splits its electricity by tray and that cost is deducted once from the day's profit. Items marked Cannot bake with, and trays that do not fit, take their own oven. Quiche keeps a 30-minute pre-bake and then a 40-minute bake. Times are minutes from the start of that day's bake. VAT on the day's profit is £0.00.`}
+              Each day shows the sales total and costs without labour first. Sarah at £100, extra staff, and the delivery driver sit underneath. Mileage is shown first, with the driver wage in brackets when a driver is on. Oven stages stay under What is being baked.
             </p>
             <div className="mt-3 grid gap-4">
-              {bakeDays.map((day) => (
+              {bakeDays.map((day) => {
+                const itemTotal = prepOrders
+                  .filter((order) => order.deliveryDate === day.date)
+                  .reduce((sum, order) => sum + orderItemCount(order), 0);
+                return (
                 <article key={day.date} className="print-card print-kitchen rounded-lg border border-[#e4d5c3] bg-white px-4 py-4">
                   <h3 className="text-lg font-semibold">{formatDate(day.date)}</h3>
-                  <p className="mt-1 text-sm text-[#5c5146]">
-                    {`${day.orderCount} order${day.orderCount === 1 ? "" : "s"} · ${day.plan.trays} tray${day.plan.trays === 1 ? "" : "s"} · oven electricity ${gbp(day.electricityCost)} counted once`}
-                  </p>
-                  <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+                  <dl className="mt-3 grid gap-3 sm:grid-cols-2">
                     <div>
-                      <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Sale total</dt>
+                      <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Sales total</dt>
                       <dd className="text-xl font-semibold">{gbp(day.salePrice)}</dd>
                     </div>
                     <div>
+                      <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Order total</dt>
+                      <dd className="text-xl font-semibold">{`${day.orderCount} order${day.orderCount === 1 ? "" : "s"}`}</dd>
+                      <dd className="text-xs text-[#5c5146]">{`${itemTotal} item${itemTotal === 1 ? "" : "s"}`}</dd>
+                    </div>
+                  </dl>
+                  <p className="mt-4 text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Without labour</p>
+                  <dl className="mt-2 grid gap-3 sm:grid-cols-3">
+                    <div>
                       <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Food, boxes, pots</dt>
-                      <dd className="text-xl font-semibold">{gbp(Math.round((day.foodCost - day.labourCost) * 100) / 100)}</dd>
+                      <dd className="text-xl font-semibold">{gbp(day.foodWithoutLabour)}</dd>
                     </div>
                     <div>
-                      <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Labour payout</dt>
-                      <dd className="text-xl font-semibold">{gbp(day.labourCost)}</dd>
-                      <dd className="text-xs text-[#5c5146]">£15/hr from item prep times</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Delivery fuel</dt>
+                      <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Delivery mileage</dt>
                       <dd className="text-xl font-semibold">{gbp(day.fuelCost)}</dd>
+                      <dd className="text-xs text-[#5c5146]">
+                        {day.driverOn
+                          ? `${day.chargedMiles.toFixed(1)} miles at £${mileage.rate.toFixed(2)} a mile (driver ${gbp(day.driverCost)} at £15/hr)`
+                          : `${day.chargedMiles.toFixed(1)} miles at £${mileage.rate.toFixed(2)} a mile (no driver wage)`}
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Oven electricity</dt>
                       <dd className="text-xl font-semibold">{gbp(day.electricityCost)}</dd>
                     </div>
+                    <div>
+                      <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Profit without labour</dt>
+                      <dd className="text-xl font-semibold">{gbp(day.profitWithoutLabour)}</dd>
+                    </div>
+                  </dl>
+                  <p className="mt-4 text-xs font-semibold tracking-wide text-[#5c5146] uppercase">With labour</p>
+                  <div className="mt-2 grid gap-3">
+                    <div className="rounded-md border border-[#eadfce] px-3 py-3">
+                      <label className="flex items-center gap-2 text-sm font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={day.sarahOpen}
+                          aria-label={`Sarah working on ${formatDate(day.date)}`}
+                          onChange={(event) => setSarahOpen(day.date, event.target.checked)}
+                        />
+                        Sarah, £100.00 for this day
+                      </label>
+                      <p className="mt-1 text-sm text-[#5c5146]">Turn this off when the day is closed or has no work for Sarah. It stays on while orders are going out.</p>
+                    </div>
+                    <div className="rounded-md border border-[#eadfce] px-3 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-semibold">{`Extra staff ${gbp(day.extraStaffCost)}`}</p>
+                        <button type="button" className={secondaryClass} onClick={() => addExtraStaff(day.date)}>
+                          Add extra staff
+                        </button>
+                      </div>
+                      {day.extraStaff.length === 0 ? (
+                        <p className="mt-2 text-sm text-[#5c5146]">
+                          {day.extraStaffSuggested && !day.extraStaffOn
+                            ? "Suggested extra staff is turned off for this day."
+                            : "No extra staff on this day."}
+                        </p>
+                      ) : null}
+                      {day.extraStaffReasons.map((reason) => (
+                        <p key={reason} className="mt-2 text-sm text-[#5c5146]">{reason}</p>
+                      ))}
+                      <ul className="mt-2 space-y-2">
+                        {day.extraStaff.map((row) => (
+                          <li key={row.id} className="flex flex-wrap items-end gap-2">
+                            <label className="text-sm">
+                              Hours
+                              <input
+                                className="mt-1 block w-24 rounded-md border border-[#e4d5c3] bg-white px-3 py-2"
+                                type="number"
+                                min={0}
+                                max={24}
+                                step={0.5}
+                                value={row.hours}
+                                aria-label={`Extra staff hours on ${formatDate(day.date)}`}
+                                onChange={(event) => {
+                                  const hours = Number(event.target.value);
+                                  if (row.id === "suggested") materializeExtraStaff(day.date, hours, row.rate);
+                                  else updateExtraStaff(day.date, row.id, { hours });
+                                }}
+                              />
+                            </label>
+                            <label className="text-sm">
+                              £ per hour
+                              <input
+                                className="mt-1 block w-24 rounded-md border border-[#e4d5c3] bg-white px-3 py-2"
+                                type="number"
+                                min={0}
+                                max={100}
+                                step={0.5}
+                                value={row.rate}
+                                aria-label={`Extra staff rate on ${formatDate(day.date)}`}
+                                onChange={(event) => {
+                                  const rate = Number(event.target.value);
+                                  if (row.id === "suggested") materializeExtraStaff(day.date, row.hours, rate);
+                                  else updateExtraStaff(day.date, row.id, { rate });
+                                }}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              className={secondaryClass}
+                              onClick={() => (row.id === "suggested" ? setExtraStaffOn(day.date, false) : removeExtraStaff(day.date, row.id))}
+                            >
+                              Remove
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      {day.extraStaffSuggested && !day.extraStaffOn ? (
+                        <button type="button" className={`${secondaryClass} mt-2`} onClick={() => setExtraStaffOn(day.date, true)}>
+                          Restore extra staff
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="rounded-md border border-[#eadfce] px-3 py-3">
+                      <p className="text-sm font-semibold">{day.driverOn ? `Delivery driver ${gbp(day.driverCost)}` : "Delivery driver off"}</p>
+                      {day.driverReasons.length > 0 ? (
+                        <ul className="mt-1 list-disc pl-5 text-sm leading-6 text-[#5c5146]">
+                          {day.driverReasons.map((reason) => (
+                            <li key={reason}>{reason}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-sm text-[#5c5146]">No clash and no large order. Spaced slots, such as 10:00, 11:00, 14:00, and 17:00, stay with Sarah. A driver is suggested for overlapping windows, a slot clash, one order of £250 or more, 15 or more items, or 30 or more guests.</p>
+                      )}
+                      <p className="mt-1 text-sm text-[#5c5146]">
+                        {day.driverOn
+                          ? `${(day.driverMinutes / 60).toFixed(1)} hours at £15.00 an hour. Mileage stays separate at £${mileage.rate.toFixed(2)} a mile.`
+                          : day.driverSuggested
+                            ? "The driver wage is left off this day. Mileage is still charged."
+                            : "Mileage is still charged when this day has miles."}
+                      </p>
+                      <button type="button" className={`${secondaryClass} mt-2`} onClick={() => setDriverOn(day.date, !day.driverOn)}>
+                        {day.driverOn ? "Remove driver" : day.driverSuggested ? "Restore driver" : "Add driver"}
+                      </button>
+                    </div>
+                  </div>
+                  <dl className="mt-3 grid gap-3 sm:grid-cols-2">
                     <div>
                       <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Day profit</dt>
                       <dd className="text-xl font-semibold">{gbp(day.profit)}</dd>
@@ -2527,26 +3806,10 @@ export default function OpsDesk({
                       <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Day margin</dt>
                       <dd className="text-xl font-semibold">{`${day.marginPercent}%`}</dd>
                     </div>
-                    <div>
-                      <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">VAT</dt>
-                      <dd className="text-xl font-semibold">{gbp(0)}</dd>
-                    </div>
                   </dl>
-                  <div
-                    className="mt-3 rounded-md border border-[#e4d5c3] bg-[#f3f0ea] p-3 text-[#8a8178]"
-                    style={{ opacity: 0.72, backgroundColor: "#f3f0ea", color: "#8a8178" }}
-                  >
-                    <p className="text-xs font-semibold tracking-wide uppercase">If VAT registered — 20% VAT applied</p>
-                    <p className="mt-1 text-sm leading-6">Preview only. Sarah is not VAT-registered, so this 20% figure is not live tax.</p>
-                    <p className="mt-2 text-sm leading-6">
-                      {`The 20% is worked out of the ${gbp(day.salePrice)} sale total. Shared oven electricity and delivery fuel stay in the cost, and labour and raw ingredients stay at 0% VAT. Day profit ${gbp(day.profit)} would become ${gbp(day.registeredProfit)}.`}
-                    </p>
-                  </div>
-                  <div className="mt-3">
-                    <BakeTimeline plan={day.plan} />
-                  </div>
                 </article>
-              ))}
+                );
+              })}
               {!datesReady ? (
                 <p className="print-kitchen text-sm text-[#5c5146]">The next 4 days are being set from the UK date.</p>
               ) : bakeDays.length === 0 ? (
@@ -2554,7 +3817,23 @@ export default function OpsDesk({
               ) : null}
             </div>
 
-            <h2 className="print-kitchen mt-8 text-lg font-semibold">Kitchen prep sheet</h2>
+            <details className="print-expand print-kitchen mt-4 rounded-lg border border-[#e4d5c3] bg-white px-4 py-3">
+              <summary className="cursor-pointer text-sm font-semibold">What is being baked</summary>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-[#5c5146]">
+                {`Compatible items share an oven. One oven holds ${TRAYS_PER_OVEN} trays and both ovens hold ${TRAYS_BOTH_OVENS}. Oven time sets the electricity for the day. Pay for the day is Sarah's £100, not a rate per tray. Quiche keeps a 30-minute pre-bake and then a 40-minute bake.`}
+              </p>
+              <div className="mt-3 grid gap-4">
+                {bakeDays.map((day) => (
+                  <div key={`${day.date}-bake`}>
+                    <h3 className="font-semibold">{formatDate(day.date)}</h3>
+                    <BakeTimeline plan={day.plan} />
+                  </div>
+                ))}
+              </div>
+            </details>
+
+            <details className="print-expand print-kitchen mt-4 rounded-lg border border-[#e4d5c3] bg-white px-4 py-3">
+              <summary className="cursor-pointer text-sm font-semibold">Kitchen prep sheet</summary>
             <p className="print-kitchen mt-1 text-sm text-[#5c5146]">
               Quantities grouped by item, variant, and modifiers.
             </p>
@@ -2579,23 +3858,49 @@ export default function OpsDesk({
                 <p className="print-kitchen text-sm text-[#5c5146]">Nothing to prep.</p>
               ) : null}
             </div>
+            </details>
 
-            <h2 className="print-delivery mt-8 text-lg font-semibold">Delivery run sheet</h2>
-            <p className="print-delivery mt-1 text-sm text-[#5c5146]">
-              One card per day, starting from Knutton (ST5). Booked times are compared with the shorter postcode loop.
+            <details className="print-expand print-delivery mt-8 rounded-lg border border-[#e4d5c3] bg-white px-4 py-3">
+            <summary className="cursor-pointer text-lg font-semibold">Delivery run sheet</summary>
+            <p className="mt-3 text-sm text-[#5c5146]">
+              One card per day, starting from Silverdale (ST5). Booked times are compared with the shorter route loop. The mileage rate and a mile figure can be changed here. They stay in this browser.
               {!datesReady
                 ? " The next 4 days are being set from the UK date."
                 : ` ${dayPlans.length} day${dayPlans.length === 1 ? "" : "s"} with drops in this ${inclusiveDayCount(appliedStart, appliedEnd)}-day range.`}
+            </p>
+            <label className="no-print mt-4 block max-w-xs text-sm font-semibold">
+              Mileage £ per mile
+              <input
+                className="mt-1 block w-full rounded-md border border-[#e4d5c3] bg-white px-3 py-2 text-sm font-normal"
+                type="number"
+                min={0.05}
+                max={5}
+                step={0.01}
+                value={mileage.rate}
+                aria-label="Mileage pounds per mile"
+                onChange={(event) => setMileageRate(Number(event.target.value))}
+              />
+            </label>
+            <p className="mt-2 text-sm text-[#5c5146]">
+              {deliveryNotes.key === deliveryKey && deliveryNotes.source === "llm"
+                ? "Language-model wording. The minutes and pounds stay the desk figures."
+                : "Desk figures. A language-model key is not in use for this delivery time."}
             </p>
             <div className="mt-3 grid gap-4">
               {dayPlans.map((day) => {
                 const summary = routeNotes.key === routeKey ? (routeNotes.notes[day.date] ?? day.summary) : day.summary;
                 const bake = bakeDays.find((entry) => entry.date === day.date);
-                const fuel = fuelCostForMiles(day.bookedMiles);
+                const hours = Math.round(((bake?.deliveryMinutes ?? 0) / 60) * 10) / 10;
+                const advice = deliveryNotes.key === deliveryKey ? deliveryNotes.notes[day.date] : "";
                 return (
-                  <article key={day.date} className="print-card print-delivery rounded-lg border border-[#e4d5c3] bg-white px-4 py-4">
-                    <p className="text-sm font-semibold tracking-wide text-[#7d3044]">From Knutton (ST5)</p>
-                    <h3 className="text-lg font-semibold">{formatDate(day.date)}</h3>
+                  <details key={day.date} className="print-expand print-card print-delivery rounded-lg border border-[#e4d5c3] bg-white px-4 py-4">
+                    <summary className="cursor-pointer">
+                      <span className="block text-sm font-semibold tracking-wide text-[#7d3044]">From Silverdale (ST5)</span>
+                      <span className="block text-lg font-semibold">{formatDate(day.date)}</span>
+                      <span className="mt-1 block text-sm font-normal text-[#5c5146]">
+                        {`${(bake?.chargedMiles ?? day.bookedMiles).toFixed(1)} miles${bake?.driverOn ? ` · driver ${gbp(bake.driverCost)}` : bake?.driverSuggested ? " · driver removed" : ""}${day.tightSlots.length >= 3 ? " · delivery conflict" : ""}`}
+                      </span>
+                    </summary>
                     {day.bookedSequence.length > 0 ? (
                       <p className="mt-1 text-sm text-[#5c5146]">
                         {day.aligned
@@ -2603,9 +3908,24 @@ export default function OpsDesk({
                           : `Booked-time loop ${day.bookedMiles.toFixed(1)} miles. Shorter loop ${day.efficientMiles.toFixed(1)} miles.`}
                       </p>
                     ) : null}
+                    <label className="no-print mt-3 block max-w-xs text-sm font-semibold">
+                      Miles for this day
+                      <input
+                        className="mt-1 block w-full rounded-md border border-[#e4d5c3] bg-white px-3 py-2 text-sm font-normal"
+                        type="number"
+                        min={0}
+                        max={500}
+                        step={0.1}
+                        value={mileage.overrides[day.date] ?? ""}
+                        placeholder={day.bookedMiles.toFixed(1)}
+                        aria-label={`Miles for ${formatDate(day.date)}`}
+                        onChange={(event) => setMileOverride(day.date, event.target.value === "" ? null : Number(event.target.value))}
+                      />
+                    </label>
                     <p className="mt-2 text-sm text-[#5c5146]">
-                      {`Fuel ${gbp(fuel)} at £0.20 a mile. Labour payout ${gbp(bake?.labourCost ?? 0)} at £15/hr from the prep times on this day's orders.`}
+                      {`Mileage ${gbp(bake?.fuelCost ?? 0)} for ${(bake?.chargedMiles ?? day.bookedMiles).toFixed(1)} miles at £${mileage.rate.toFixed(2)} a mile${bake?.driverOn ? ` (driver ${gbp(bake.driverCost)} at £15/hr, ${hours.toFixed(1)} ${hours === 1 ? "hour" : "hours"})` : bake?.driverSuggested ? " (driver removed)" : ""}. Sarah's £100 stays on the daily summary.`}
                     </p>
+                    <p className="mt-2 text-sm leading-6 text-[#5c5146]">{advice || bake?.deliveryNote}</p>
                     {day.tightSlots.length >= 3 ? (
                       <p
                         role="alert"
@@ -2615,6 +3935,8 @@ export default function OpsDesk({
                         {`Delivery conflict on ${formatDate(day.date)}. ${tightSlotMessage({ date: day.date, area: "Stoke-on-Trent", withinMinutes: 5, stops: day.tightSlots })}`}
                       </p>
                     ) : null}
+                    <details className="print-expand mt-3 rounded-lg border border-[#e4d5c3] bg-[#fffaf3] px-3 py-2">
+                      <summary className="cursor-pointer text-sm font-semibold">Route, stops, and advice</summary>
                     <div className="mt-3 rounded-lg border border-[#e7c9a1] bg-[#fff8ee] px-3 py-3">
                       <h4 className="text-sm font-semibold text-[#6b3208]">AI Route & Time Advice</h4>
                       <p className="mt-1 text-sm leading-6 text-[#3d342b]">{summary}</p>
@@ -2669,15 +3991,17 @@ export default function OpsDesk({
                         </ul>
                       </div>
                     ) : null}
-                  </article>
+                    </details>
+                  </details>
                 );
               })}
               {!datesReady ? (
-                <p className="print-delivery text-sm text-[#5c5146]">The next 4 days are being set from the UK date.</p>
+                <p className="text-sm text-[#5c5146]">The next 4 days are being set from the UK date.</p>
               ) : dayPlans.length === 0 ? (
-                <p className="print-delivery text-sm text-[#5c5146]">No drops in this applied range.</p>
+                <p className="text-sm text-[#5c5146]">No drops in this applied range.</p>
               ) : null}
             </div>
+            </details>
           </section>
         ) : null}
 
@@ -2685,8 +4009,11 @@ export default function OpsDesk({
           <section
             className="mt-6"
             role="tabpanel"
-            aria-label={tab === "ingredients" ? "Ingredient and Pack Calculator" : "Morrisons Trolley Export"}
+            aria-label={tab === "ingredients" ? "Current stock and pack requirements" : "Shopping list"}
           >
+            <h2 className="mb-4 text-xl font-semibold">
+              {tab === "ingredients" ? "Current stock & pack requirements" : "Shopping list"}
+            </h2>
             <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="grid flex-1 gap-4 sm:grid-cols-2">
                 <Field label="From">
@@ -2882,6 +4209,10 @@ export default function OpsDesk({
                   >
                     Order from Morrisons
                   </button>
+                  <button type="button" className={secondaryClass} onClick={openMorrisonsLinks} disabled={orderList.length === 0}>
+                    One-click open Morrisons list
+                  </button>
+                  <MorrisonsWizard />
                   <button
                     type="button"
                     className={secondaryClass}
@@ -2900,6 +4231,9 @@ export default function OpsDesk({
                     Download shopping-list.json
                   </button>
                 </div>
+                <p className="mt-3 text-sm leading-6 text-[#5c5146]">
+                  The full list stays here. Type the amount already in the kitchen and the net to buy updates. Green is covered, orange is partly in stock, and red still needs buying.
+                </p>
                 {orderNote ? <p className="mt-3 text-sm leading-6 text-[#3d342b]">{orderNote}</p> : null}
                 <details className="no-print mt-4 rounded-lg border border-[#e4d5c3] bg-white">
                   <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Userscript setup</summary>
@@ -2943,14 +4277,32 @@ export default function OpsDesk({
                       {shoppingList.map((item) => {
                         const progressKey = trolleyProgressKey(item);
                         const added = trolleyAdded[progressKey] === true;
+                        const status = stockStatus(item.inStock, item.required);
                         return (
-                          <tr key={progressKey} className="border-b border-[#f0e6d8]">
-                            <td className="px-3 py-3 font-medium">{item.name}</td>
+                          <tr key={progressKey} className="border-b border-[#f0e6d8]" style={stockRowStyle(item.inStock, item.required)}>
+                            <td className="px-3 py-3 font-medium">
+                              {item.name}
+                              <span className="mt-1 block text-xs font-semibold">{status}</span>
+                            </td>
                             <td className="px-3 py-3 tabular-nums">
                               {formatNumber(item.required)} {unitWord(item.required, item.requiredUnit)}
                             </td>
-                            <td className="px-3 py-3 tabular-nums">
-                              {formatNumber(item.inStock)} {unitWord(item.inStock, item.requiredUnit)}
+                            <td className="px-3 py-3">
+                              <div className="flex items-center gap-2">
+                                <input
+                                  className="w-24 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm tabular-nums"
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  value={item.inStock}
+                                  aria-label={`${item.name} in stock`}
+                                  onChange={(event) => {
+                                    const next = Math.max(0, Number(event.target.value) || 0);
+                                    setStockOnHand((current) => ({ ...current, [item.stockKey]: next }));
+                                  }}
+                                />
+                                <span className="text-xs">{unitWord(item.inStock, item.requiredUnit)}</span>
+                              </div>
                             </td>
                             <td className="px-3 py-3 tabular-nums">
                               {formatNumber(item.netToBuy)} {unitWord(item.netToBuy, item.requiredUnit)}
@@ -3009,7 +4361,7 @@ export default function OpsDesk({
                   <li>Tick Added to trolley here as you go. Checkout and payment stay on the Morrisons site for you to confirm.</li>
                 </ol>
                 <pre className="print-card mt-4 max-h-[32rem] overflow-auto rounded-lg border border-[#e4d5c3] bg-[#fffaf3] p-4 text-xs leading-5">
-                  {JSON.stringify(shoppingList, null, 2)}
+                  {JSON.stringify(shoppingListExport(shoppingList), null, 2)}
                 </pre>
               </div>
             )}
@@ -3017,7 +4369,10 @@ export default function OpsDesk({
         ) : null}
 
         {session?.canAccessOpsTabs && tab === "accounts" ? (
+          <>
           <CorporateAccountsPanel
+            view="summary"
+            onOpenBook={() => openBackend("invoices")}
             orders={orders}
             historicalOrders={historicalOrders}
             catalog={catalog}
@@ -3028,22 +4383,44 @@ export default function OpsDesk({
             defaultFrom={initialStart}
             defaultTo={initialEnd}
           />
+          </>
         ) : null}
 
         {session?.canAccessOpsTabs && tab === "supplies" ? (
           <>
+            <h2 className="mt-6 text-xl font-semibold">Ingredients & suppliers</h2>
+            <SupplierAdmin catalogue={catalogue} onChangeCatalogue={setCatalogue} />
+            <StockAmend catalogue={catalogue} required={requiredStock} stock={stockOnHand} onChange={setStockOnHand} />
+          </>
+        ) : null}
+
+        {session?.canAccessOpsTabs && tab === "cups" ? (
+          <div className="mt-6">
+            <h2 className="text-xl font-semibold">Cups Direct</h2>
             <CupsDirectBoxes
               catalogue={catalogue}
               stock={stockOnHand}
               onChangeCatalogue={setCatalogue}
               onChangeStock={setStockOnHand}
             />
-            <SupplierAdmin catalogue={catalogue} onChangeCatalogue={setCatalogue} />
-            <StockAmend catalogue={catalogue} required={requiredStock} stock={stockOnHand} onChange={setStockOnHand} />
-          </>
+          </div>
         ) : null}
 
+        {session?.canAccessOpsTabs && tab === "add-supplier" ? (
+          <AddSupplierPanel
+            onAdded={(name) => {
+              setSupplierPage(name);
+              setTab("supplier");
+            }}
+          />
+        ) : null}
+
+        {session?.canAccessOpsTabs && tab === "supplier" ? <SupplierOrderPage supplier={supplierPage} /> : null}
+
+        {session?.canAccessOpsTabs && tab === "templates" ? <MenuTemplateEditor catalog={websiteCatalog} /> : null}
+
         {session?.canAccessOpsTabs && tab === "menu" ? (
+          <>
           <MenuItemsPanel
             catalog={websiteCatalog}
             catalogue={catalogue}
@@ -3058,6 +4435,8 @@ export default function OpsDesk({
             bakeSettings={bakeSettings}
             onChangeBakeSettings={setBakeSettings}
           />
+          <MenuTemplateEditor catalog={websiteCatalog} />
+          </>
         ) : null}
 
         {session?.canAccessOpsTabs && tab === "warnings" ? (
@@ -3068,22 +4447,124 @@ export default function OpsDesk({
             stock={stockOnHand}
             catalogItems={websiteCatalog.items}
             todayIso={datesReady ? seededStart : ""}
+            bakeSettings={bakeSettings}
           />
         ) : null}
 
         {session?.canAccessOpsTabs && tab === "overheads" ? <OverheadsPanel /> : null}
 
-        {session?.canAccessOpsTabs && tab === "overview" ? (
-          <BusinessOverviewPanel
-            orders={orders}
-            historicalOrders={historicalOrders}
-            recipes={editableRecipes}
-            catalogue={catalogue}
-            bakeSettings={bakeSettings}
-            todayIso={datesReady ? seededStart : ""}
-            catalogItems={websiteCatalog.items}
-            snapshotCoverage={snapshotCoverage}
-          />
+        {staff && tab === "backend" ? (
+          <div className="space-y-6">
+            <h2 className="mt-6 text-xl font-semibold">Backend analytics and modeling</h2>
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Backend sections">
+              {([
+                ["sync", "Sync sites"],
+                ["receipts", "Receipts and scanner"],
+                ["invoices", "Invoices"],
+                ["accounts", "Accounts"],
+                ["ai", "AI"],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={backendPane === id}
+                  className={backendPane === id ? primaryClass : secondaryClass}
+                  onClick={() => setBackendPane(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {backendPane === "sync" ? (
+              <div className="space-y-4">
+                <p className="max-w-3xl text-sm leading-6 text-[#5c5146]">
+                  Staff sign-in starts a read-only Wix check. If Wix is not configured or cannot be reached, the saved snapshot stays in place. Push to Wix stays locked.
+                </p>
+                <WixAnalyticsCard
+                  orders={orders}
+                  menuPrices={menuPrices}
+                  syncNote={wixSyncNote}
+                  syncPending={wixSyncPending}
+                  onSync={() => void refreshReadonlyWix()}
+                />
+              </div>
+            ) : null}
+            {backendPane === "receipts" ? (
+              <div>
+                {receiptNote ? <p className="mb-3 text-sm leading-6 text-[#5c5146]">{receiptNote}</p> : null}
+                <ReceiptScanner />
+              </div>
+            ) : null}
+            {backendPane === "invoices" ? (
+              <CorporateAccountsPanel
+                view="book"
+                orders={orders}
+                historicalOrders={historicalOrders}
+                catalog={catalog}
+                matrix={liveMatrix}
+                catalogue={catalogue}
+                recipes={editableRecipes}
+                bakeSettings={bakeSettings}
+                defaultFrom={initialStart}
+                defaultTo={initialEnd}
+                menuPrices={menuPrices}
+                logo={brandLogo}
+                pendingOrderId={pendingInvoiceId}
+                part="invoices"
+              />
+            ) : null}
+            {backendPane === "accounts" ? (
+              <div className="space-y-8">
+                <CorporateAccountsPanel
+                  view="summary"
+                  onOpenBook={() => setBackendPane("invoices")}
+                  orders={orders}
+                  historicalOrders={historicalOrders}
+                  catalog={catalog}
+                  matrix={liveMatrix}
+                  catalogue={catalogue}
+                  recipes={editableRecipes}
+                  bakeSettings={bakeSettings}
+                  defaultFrom={initialStart}
+                  defaultTo={initialEnd}
+                />
+                <CorporateAccountsPanel
+                  view="book"
+                  part="ledger"
+                  orders={orders}
+                  historicalOrders={historicalOrders}
+                  catalog={catalog}
+                  matrix={liveMatrix}
+                  catalogue={catalogue}
+                  recipes={editableRecipes}
+                  bakeSettings={bakeSettings}
+                  defaultFrom={initialStart}
+                  defaultTo={initialEnd}
+                  menuPrices={menuPrices}
+                />
+                <BusinessOverviewPanel
+                  orders={orders}
+                  historicalOrders={historicalOrders}
+                  recipes={editableRecipes}
+                  catalogue={catalogue}
+                  bakeSettings={bakeSettings}
+                  todayIso={datesReady ? seededStart : ""}
+                  catalogItems={websiteCatalog.items}
+                  snapshotCoverage={snapshotCoverage}
+                />
+                <OverheadsPanel adviseVat />
+              </div>
+            ) : null}
+            {backendPane === "ai" ? (
+              <div className="space-y-4">
+                <SiteAdvicePanel orders={orders} menuPrices={menuPrices} quietDates={quietDates} />
+                <GuardianPanel warnings={deskWarnings} orderCount={orders.length} shortStock={shoppingList.filter((item) => item.netToBuy > 0).length} />
+                <AssistantPanel todayIso={datesReady ? seededStart : ""} orders={orders} recipes={editableRecipes} catalogue={catalogue} stock={stockOnHand} />
+                <MarketingPanel menuNames={websiteCatalog.items.filter((item) => item.visible).slice(0, 6).map((item) => item.name)} quietDates={quietDates} />
+              </div>
+            ) : null}
+          </div>
         ) : null}
       </main>
     </div>

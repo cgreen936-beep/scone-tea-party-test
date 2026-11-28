@@ -1,7 +1,9 @@
 import { extraCategoryLabel, type ExtraCategory, type ExtraCost, type FixedOverhead } from "@/lib/business-records";
+import { resolvedCupsBoxType } from "@/lib/cups-direct";
 import type { HistoricalCorporateOrder } from "@/lib/corporate-portal";
 import {
   notRegisteredItemProfit,
+  potUnitCostFor,
   profitOnAmounts,
   settleDayProfit,
   type BakeSettings,
@@ -9,7 +11,10 @@ import {
   type DayProfitLine,
   type EditableRecipe,
 } from "@/lib/costing";
-import { fuelCostForMiles, planDeliveryDays } from "@/lib/delivery-route";
+import { settleDayPeople, type DayLabourChoice, type LabourOrder } from "@/lib/day-labour";
+import { planDayWorkloads } from "@/lib/day-workload";
+import { tightSlotClashes, type RouteOrder } from "@/lib/delivery-route";
+import { assessDeliveryDays, type DeliveryAssessment } from "@/lib/delivery-time";
 import type { UnifiedOrder } from "@/lib/mock-data";
 import { addIsoDays } from "@/lib/uk-date";
 
@@ -86,6 +91,8 @@ export interface CostParts {
   electricity: number;
   labour: number;
   fuel: number;
+  deliveryLabour: number;
+  extraStaff: number;
   direct: number;
   uncostedLines: number;
 }
@@ -113,6 +120,8 @@ export interface BusinessOverview {
   electricity: number;
   labour: number;
   fuel: number;
+  deliveryLabour: number;
+  extraStaff: number;
   direct: number;
   uncostedLines: number;
   overheads: OverheadFigure[];
@@ -213,6 +222,8 @@ function emptyParts(): CostParts {
     electricity: 0,
     labour: 0,
     fuel: 0,
+    deliveryLabour: 0,
+    extraStaff: 0,
     direct: 0,
     uncostedLines: 0,
   };
@@ -244,23 +255,20 @@ function costLines(
         return sum + (entry.quantity / item.packSize) * item.cost;
       }, 0);
       const boxCost = recipe.boxType.startsWith("cups-")
-        ? (catalogue.find((item) => item.id === `box:${recipe.boxType}`)?.cost ?? 0)
+        ? (catalogue.find((item) => item.id === `box:${resolvedCupsBoxType(recipe.boxType)}`)?.cost ?? 0)
         : 0;
       const unit = notRegisteredItemProfit({
         catalogPrice: 0,
         ingredientCost,
         boxCost,
         potCount: recipe.potCount,
-        potUnitCost: recipe.potUnitCost,
+        potUnitCost: potUnitCostFor(recipe, catalogue),
         electricityCost: 0,
-        prepMinutes: recipe.prepMinutes,
-        labourHourlyRate: recipe.labourHourlyRate,
         coversUnits: recipe.coversUnits,
       });
       parts.ingredients += unit.ingredientCost * quantity;
       parts.boxes += unit.boxCost * quantity;
       parts.pots += unit.potCost * quantity;
-      parts.labour += unit.labourCost * quantity;
     }
     const day = byDate.get(line.date) ?? [];
     day.push({
@@ -287,26 +295,83 @@ function costLines(
   return parts;
 }
 
-function fuelForOrders(orders: UnifiedOrder[], dates: Set<string>): number {
-  const relevant = orders.filter((order) => order.orderStatus !== "CANCELED" && dates.has(order.deliveryDate));
-  if (relevant.length === 0) return 0;
-  const plans = planDeliveryDays(
-    relevant.map((order) => ({
-      id: order.id,
-      contactName: order.contactName,
-      companyName: order.companyName,
-      deliveryAddress: order.deliveryAddress,
-      deliveryDate: order.deliveryDate,
-      deliveryWindow: order.deliveryWindow,
-      fulfillment: order.fulfillment,
-    })),
-  );
-  return money(plans.reduce((sum, plan) => sum + fuelCostForMiles(plan.bookedMiles), 0));
+function sumDelivery(days: DeliveryAssessment[], dates: Set<string>, field: "mileageCost" | "labourCost"): number {
+  return money(days.filter((day) => dates.has(day.date)).reduce((sum, day) => sum + day[field], 0));
 }
 
-function withFuel(parts: CostParts, orders: UnifiedOrder[], dates: string[]): CostParts {
-  const fuel = fuelForOrders(orders, new Set(dates));
-  return { ...parts, fuel, direct: money(parts.direct + fuel) };
+function labourOrdersByDate(orders: UnifiedOrder[], historical: HistoricalCorporateOrder[]): Map<string, LabourOrder[]> {
+  const map = new Map<string, LabourOrder[]>();
+  const add = (date: string, order: LabourOrder) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    const list = map.get(date) ?? [];
+    list.push(order);
+    map.set(date, list);
+  };
+  for (const order of orders) {
+    if (order.orderStatus === "CANCELED") continue;
+    add(order.deliveryDate, {
+      fulfillment: order.fulfillment,
+      deliveryWindow: order.deliveryWindow,
+      lineItems: order.lineItems.map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice })),
+    });
+  }
+  for (const order of historical) {
+    add(order.deliveryDate, {
+      fulfillment: "DELIVERY",
+      headcount: order.headcount,
+      lineItems: order.lineItems.map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice })),
+    });
+  }
+  return map;
+}
+
+function routeOf(order: UnifiedOrder): RouteOrder {
+  return {
+    id: order.id,
+    contactName: "Drop",
+    deliveryAddress: order.deliveryAddress,
+    deliveryDate: order.deliveryDate,
+    deliveryWindow: order.deliveryWindow,
+    fulfillment: order.fulfillment,
+  };
+}
+
+function withFuel(
+  parts: CostParts,
+  dates: string[],
+  deliveryDays: DeliveryAssessment[],
+  choices: Record<string, DayLabourChoice>,
+  ordersByDate: Map<string, LabourOrder[]>,
+  clashDates: Set<string>,
+): CostParts {
+  const dateSet = new Set(dates);
+  const fuel = sumDelivery(deliveryDays, dateSet, "mileageCost");
+  let sarah = 0;
+  let extraStaff = 0;
+  let deliveryLabour = 0;
+  for (const date of dateSet) {
+    const timing = deliveryDays.find((day) => day.date === date);
+    const people = settleDayPeople({
+      hasActivity: true,
+      choice: choices[date],
+      orders: ordersByDate.get(date) ?? [],
+      clash: clashDates.has(date),
+      driverMinutes: timing?.totalMinutes ?? 0,
+      mileageCost: timing?.mileageCost ?? 0,
+      isoDate: date,
+    });
+    sarah += people.sarahCost;
+    extraStaff += people.extraStaffCost;
+    deliveryLabour += people.driverCost;
+  }
+  return {
+    ...parts,
+    labour: money(sarah),
+    extraStaff: money(extraStaff),
+    deliveryLabour: money(deliveryLabour),
+    fuel,
+    direct: money(parts.direct + sarah + extraStaff + deliveryLabour + fuel),
+  };
 }
 
 function overheadShare(monthly: number, days: number): number {
@@ -325,6 +390,10 @@ export function buildBusinessOverview(input: {
   catalogPrice?: (name: string) => number;
   rangeFrom?: string;
   rangeUntil?: string;
+  soloMinutes?: number;
+  mileageRate?: number;
+  mileOverrides?: Record<string, number>;
+  dayLabour?: Record<string, DayLabourChoice>;
 }): BusinessOverview {
   const today = /^\d{4}-\d{2}-\d{2}$/.test(input.today) ? input.today : "";
   const year = (today || "2026").slice(0, 4);
@@ -370,17 +439,43 @@ export function buildBusinessOverview(input: {
   const firstDate = ranged ? rangeFrom : (dates[0] ?? "");
   const lastDate = ranged ? rangeUntil : (dates[dates.length - 1] ?? "");
   const spanDays = firstDate && lastDate ? inclusiveIsoDays(firstDate, lastDate) : 0;
+  const workloads = planDayWorkloads({
+    orders: activeOrders,
+    recipes: input.recipes,
+    bakeSettings: input.bakeSettings,
+    soloMinutes: input.soloMinutes,
+    mileageRate: input.mileageRate,
+    mileOverrides: input.mileOverrides,
+  });
+  const deliveryDays = assessDeliveryDays({
+    orders: activeOrders,
+    mileageRate: input.mileageRate,
+    mileOverrides: input.mileOverrides,
+    soloMinutes: input.soloMinutes,
+    productionMinutes: Object.fromEntries(workloads.map((day) => [day.date, day.productionMinutes])),
+  });
+  const choices = input.dayLabour ?? {};
+  const ordersByDate = labourOrdersByDate(activeOrders, input.historicalOrders);
+  const clashDates = new Set(
+    tightSlotClashes(activeOrders.map(routeOf)).map((clash) => clash.date),
+  );
   const bookParts = withFuel(
     costLines(scoped, input.recipes, input.catalogue, input.bakeSettings, priceFor),
-    activeOrders,
     dates,
+    deliveryDays,
+    choices,
+    ordersByDate,
+    clashDates,
   );
   const ytdLines = today ? lines.filter((line) => line.date <= today) : [];
   const yearToDateParts = today
     ? withFuel(
         costLines(ytdLines, input.recipes, input.catalogue, input.bakeSettings, priceFor),
-        activeOrders,
         [...new Set(ytdLines.map((line) => line.date))],
+        deliveryDays,
+        choices,
+        ordersByDate,
+        clashDates,
       )
     : emptyParts();
   const overheads = input.overheads
@@ -428,8 +523,11 @@ export function buildBusinessOverview(input: {
     const monthLines = scoped.filter((line) => line.date.slice(0, 7) === key);
     const parts = withFuel(
       costLines(monthLines, input.recipes, input.catalogue, input.bakeSettings, priceFor),
-      activeOrders,
       [...new Set(monthLines.map((line) => line.date))],
+      deliveryDays,
+      choices,
+      ordersByDate,
+      clashDates,
     );
     return { key, label: monthLabel(`${key}-01`), sales: parts.sales, direct: parts.direct };
   });
@@ -464,6 +562,8 @@ export function buildBusinessOverview(input: {
     electricity: bookParts.electricity,
     labour: bookParts.labour,
     fuel: bookParts.fuel,
+    deliveryLabour: bookParts.deliveryLabour,
+    extraStaff: bookParts.extraStaff,
     direct: bookParts.direct,
     uncostedLines: bookParts.uncostedLines,
     overheads,

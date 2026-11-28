@@ -1,0 +1,102 @@
+import type { CorporateInvoice } from "@/lib/corporate-accounts";
+import type { UnifiedOrder } from "@/lib/mock-data";
+import { addIsoDays } from "@/lib/uk-date";
+
+export interface InvoiceTerms {
+  footerNotes: string;
+  bankDetails: string;
+  paymentTerms: string;
+}
+
+export const DEFAULT_INVOICE_TERMS: InvoiceTerms = {
+  footerNotes: "Kitchen and van from Silverdale (ST5). Collections at Knutton.",
+  bankDetails: "",
+  paymentTerms: "Payment is due 14 days from the invoice date. Please quote the invoice number.",
+};
+
+export interface InvoiceLineView {
+  description: string;
+  quantity: number | null;
+  price: number | null;
+}
+
+export interface InvoiceDocumentModel {
+  id: string;
+  companyName: string;
+  billLines: string[];
+  issueDate: string;
+  dueDate: string;
+  lines: InvoiceLineView[];
+  /** Used when the saved invoice has one amount and the items are not priced individually. */
+  statedTotal?: number;
+}
+
+export function lineAmount(line: InvoiceLineView): number {
+  if (line.quantity == null || line.price == null) return 0;
+  return Math.round(line.quantity * line.price * 100) / 100;
+}
+
+export function invoiceTotal(lines: InvoiceLineView[], statedTotal?: number): number {
+  if (typeof statedTotal === "number" && Number.isFinite(statedTotal)) {
+    return Math.round(statedTotal * 100) / 100;
+  }
+  return Math.round(lines.reduce((sum, line) => sum + lineAmount(line), 0) * 100) / 100;
+}
+
+/** Turns a saved invoice note into one name per item. Notes and purchase-order codes are left out. */
+export function summaryItemNames(summary: string): string[] {
+  const purchaseOrder = summary.match(/\bPO-[A-Za-z0-9-]+\b/);
+  let text = summary.trim();
+  if (purchaseOrder) text = text.replace(purchaseOrder[0], "");
+  text = text.replace(/^[\s.:]+/, "");
+  text = text.replace(/\bon invoice-later terms\.?$/i, "");
+  text = text.replace(/\.\s*Payment was due\b.*$/i, "");
+  text = text.replace(/^Reissued after a purchase-order correction\.?\s*/i, "");
+  text = text.replace(/\.$/, "").trim();
+  const parts = text
+    .split(/\s*,\s*(?:and\s+)?|\s+\band\b\s+/i)
+    .map((part) => part.replace(/^[.\s]+|[.\s]+$/g, "").replace(/^(?:a|an)\s+/i, ""))
+    .filter((part) => part.length > 1)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1));
+  return parts.length > 0 ? parts : [summary.trim() || "Catering"];
+}
+
+function unitPrice(line: { name: string; unitPrice: number }, menuPrices: Map<string, number>): number {
+  if (line.unitPrice > 0) return line.unitPrice;
+  return menuPrices.get(line.name.trim().toLowerCase()) ?? 0;
+}
+
+export function orderToInvoice(order: UnifiedOrder, menuPrices: Map<string, number>): InvoiceDocumentModel {
+  const lines = order.lineItems.map((line) => {
+    const price = Math.round(unitPrice(line, menuPrices) * 100) / 100;
+    const description = [line.name, line.variant].filter(Boolean).join(", ");
+    return { description: description || "Catering", quantity: line.quantity, price };
+  });
+  const billLines = [order.companyName, order.contactName, order.deliveryAddress].map((line) => line?.trim() ?? "").filter(Boolean);
+  return {
+    id: `INV-${order.id}`,
+    companyName: order.companyName?.trim() || order.contactName,
+    billLines: billLines.length > 0 ? billLines : [order.contactName],
+    issueDate: order.deliveryDate,
+    dueDate: addIsoDays(order.deliveryDate, 14),
+    lines: lines.length > 0 ? lines : [{ description: "Catering", quantity: 1, price: 0 }],
+  };
+}
+
+export function bookInvoiceToDocument(invoice: CorporateInvoice): InvoiceDocumentModel {
+  const purchaseOrder = invoice.summary.match(/\bPO-[A-Za-z0-9-]+\b/)?.[0];
+  const billLines = [invoice.companyName, invoice.email, purchaseOrder ?? ""].filter(Boolean);
+  const priced = invoice.lines.filter((line) => line.quantity > 0);
+  return {
+    id: invoice.id,
+    companyName: invoice.companyName,
+    billLines,
+    issueDate: invoice.issueDate,
+    dueDate: invoice.dueDate,
+    lines:
+      priced.length > 0
+        ? priced.map((line) => ({ description: line.description, quantity: line.quantity, price: line.price }))
+        : summaryItemNames(invoice.summary).map((description) => ({ description, quantity: null, price: null })),
+    statedTotal: priced.length > 0 ? undefined : invoice.amount,
+  };
+}

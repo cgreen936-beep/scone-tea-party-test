@@ -56,7 +56,7 @@ export default function StockAmend({
     <div className="mt-4 rounded-lg border border-[#e4d5c3] bg-white p-4">
       <h3 className="text-lg font-semibold">Amend stock</h3>
       <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-        Every Morrisons ingredient, other supplier line, and Cups Direct box size 1–5 is listed here. Search narrows the list as you type. Tick rows to set them together.
+        Every Morrisons ingredient, other supplier line, Cups Direct box size 1 to 4, and pot size 1 to 4 is listed here. Pots are the pot only. Search narrows the list as you type. Tick rows to set them together.
       </p>
       <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="block flex-1 text-sm">

@@ -11,14 +11,26 @@ export function addIsoDays(iso: string, days: number): string {
 }
 
 export function londonTodayIso(now: Date = new Date()): string {
+  return londonClock(now).iso;
+}
+
+/** London wall clock. Use from a click or a timer, never during render. */
+export function londonClock(now: Date): { iso: string; minutes: number } {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/London",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
   }).formatToParts(now);
   const year = parts.find((part) => part.type === "year")?.value ?? "2026";
   const month = parts.find((part) => part.type === "month")?.value ?? "01";
   const day = parts.find((part) => part.type === "day")?.value ?? "01";
-  return `${year}-${month}-${day}`;
+  const hour = Number(parts.find((part) => part.type === "hour")?.value ?? "0");
+  const minute = Number(parts.find((part) => part.type === "minute")?.value ?? "0");
+  const safeHour = Number.isFinite(hour) ? hour % 24 : 0;
+  const safeMinute = Number.isFinite(minute) ? minute % 60 : 0;
+  return { iso: `${year}-${month}-${day}`, minutes: safeHour * 60 + safeMinute };
 }

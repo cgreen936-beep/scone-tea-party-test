@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { assertWixReadOnly } from "@/lib/wix-guard";
 import { dirname, resolve } from "node:path";
 
 /**
@@ -269,6 +270,7 @@ async function queryAll(url: string, token: string, siteId: string, accountId: s
     if (accountId) headers["wix-account-id"] = accountId;
     const body = { query: { cursorPaging: cursor ? { limit: PAGE_LIMIT, cursor } : { limit: PAGE_LIMIT } } };
     assertQueryBody(body);
+    assertWixReadOnly(url, "POST", body);
     const response = await fetch(url, {
       method: "POST",
       headers,

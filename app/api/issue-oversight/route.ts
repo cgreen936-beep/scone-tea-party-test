@@ -2,6 +2,10 @@ import { adviseOnIssues } from "@/lib/issue-oversight-server";
 import type { IssueBrief } from "@/lib/desk-warnings";
 import { connection } from "next/server";
 
+export function parseIssueBrief(value: unknown): IssueBrief | null {
+  return parseBrief(value);
+}
+
 export async function POST(request: Request) {
   await connection();
   let body: unknown;
@@ -21,7 +25,7 @@ function parseBrief(value: unknown): IssueBrief | null {
   const body = value as { brief?: unknown };
   const brief = body.brief;
   if (!brief || typeof brief !== "object") return null;
-  if (JSON.stringify(brief).length > 8000) return null;
+  if (JSON.stringify(brief).length > 12000) return null;
   if (containsPersonalData(brief)) return null;
   const row = brief as Record<string, unknown>;
   const throughDate = dateText(row.throughDate);
@@ -30,8 +34,9 @@ function parseBrief(value: unknown): IssueBrief | null {
   const otherShortages = parseShortages(row.otherShortages);
   const clashes = parseClashes(row.clashes);
   const marginRisks = parseMargins(row.marginRisks);
-  if (!throughDate || !leadDate || !box || !otherShortages || !clashes || !marginRisks) return null;
-  return { throughDate, leadDate, boxSize4: box, otherShortages, clashes, marginRisks };
+  const staffDays = parseStaffDays(row.staffDays);
+  if (!throughDate || !leadDate || !box || !otherShortages || !clashes || !marginRisks || !staffDays) return null;
+  return { throughDate, leadDate, boxSize4: box, otherShortages, clashes, marginRisks, staffDays };
 }
 
 function parseBox(value: unknown): IssueBrief["boxSize4"] | null {
@@ -98,6 +103,51 @@ function parseMargins(value: unknown): IssueBrief["marginRisks"] | null {
     rows.push({ item, marginPercent, profit });
   }
   return rows;
+}
+
+function parseStaffDays(value: unknown): IssueBrief["staffDays"] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 8) return null;
+  const rows: IssueBrief["staffDays"] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") return null;
+    const row = entry as Record<string, unknown>;
+    const date = dateText(row.date);
+    const productionMinutes = finite(row.productionMinutes);
+    const deliveryMinutes = finite(row.deliveryMinutes);
+    const totalMinutes = finite(row.totalMinutes);
+    const soloMinutes = finite(row.soloMinutes);
+    const staffMinutes = finite(row.staffMinutes);
+    const extraStaffCost = finite(row.extraStaffCost);
+    const overlapMinutes = finite(row.overlapMinutes);
+    const windows = parseWindows(row.windows, date);
+    if (!date || productionMinutes === null || deliveryMinutes === null || totalMinutes === null || soloMinutes === null || staffMinutes === null || extraStaffCost === null || overlapMinutes === null || !windows) return null;
+    rows.push({ date, productionMinutes, deliveryMinutes, totalMinutes, soloMinutes, staffMinutes, extraStaffCost, overlapMinutes, windows });
+  }
+  return rows;
+}
+
+function parseWindows(value: unknown, date: string): IssueBrief["staffDays"][number]["windows"] | null {
+  if (!Array.isArray(value) || value.length > 3) return null;
+  const rows: IssueBrief["staffDays"][number]["windows"] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object") return null;
+    const row = entry as Record<string, unknown>;
+    const where = shortText(row.where, 80);
+    const start = clockText(row.start);
+    const end = clockText(row.end);
+    const minutes = finite(row.minutes);
+    const cost = finite(row.cost);
+    const nextDay = row.nextDay === true;
+    if (row.nextDay !== undefined && row.nextDay !== true && row.nextDay !== false) return null;
+    if (!where || !start || !end || minutes === null || cost === null) return null;
+    rows.push({ where, date, start, end, nextDay, minutes, cost });
+  }
+  return rows;
+}
+
+function clockText(value: unknown): string {
+  return typeof value === "string" && /^\d{2}:\d{2}$/.test(value) ? value : "";
 }
 
 function finite(value: unknown): number | null {

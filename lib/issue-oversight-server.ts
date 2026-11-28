@@ -40,14 +40,20 @@ function acceptIssues(text: string, brief: IssueBrief, local: IssueAdvice): Issu
   if (!parsed || typeof parsed !== "object") return null;
   const record = parsed as { paragraphs?: unknown; points?: unknown };
   if (!Array.isArray(record.paragraphs) || !Array.isArray(record.points)) return null;
-  const paragraphs = record.paragraphs.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 4);
-  const points = record.points.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 6);
+  const paragraphs = record.paragraphs.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 6);
+  const points = record.points.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 8);
   if (paragraphs.length === 0 || points.length === 0) return null;
   const joined = `${paragraphs.join(" ")} ${points.join(" ")}`;
   if (!joined.includes(String(brief.boxSize4.deficit))) return null;
   if (!joined.includes(brief.leadDate) && !joined.includes(String(brief.boxSize4.fortnightDeficit))) return null;
   for (const clash of brief.clashes) {
     if (!joined.includes(String(clash.drops))) return null;
+  }
+  for (const day of brief.staffDays) {
+    if (!joined.includes(day.extraStaffCost.toFixed(2))) return null;
+    for (const window of day.windows) {
+      if (!joined.includes(window.start) || !joined.includes(window.end)) return null;
+    }
   }
   if (joined.length > 2500) return null;
   if (/@|password|token|api[_-]?key|street|postcode/i.test(joined)) return null;

@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import { useMileageSettings } from "@/lib/mileage-settings";
+import { useDayLabour } from "@/lib/day-labour-store";
+import { useSoloMinutes } from "@/lib/solo-capacity";
 import { addIsoDays } from "@/lib/uk-date";
 import { ADVICE_PROMPTS, adviseBusiness, type AdvicePrompt, type BusinessAdvice } from "@/lib/business-advice";
 import { useBusinessBooks } from "@/lib/business-books";
@@ -72,6 +75,9 @@ export default function BusinessOverviewPanel({
   snapshotCoverage: WixSnapshotCoverage;
 }) {
   const books = useBusinessBooks();
+  const soloMinutes = useSoloMinutes();
+  const mileage = useMileageSettings();
+  const dayLabour = useDayLabour();
   const [preset, setPreset] = useState<"all" | "april" | "30" | "custom">("all");
   const [fromInput, setFromInput] = useState("");
   const [untilInput, setUntilInput] = useState("");
@@ -107,8 +113,12 @@ export default function BusinessOverviewPanel({
         catalogPrice,
         rangeFrom: range.from,
         rangeUntil: range.until,
+        soloMinutes,
+        mileageRate: mileage.rate,
+        mileOverrides: mileage.overrides,
+        dayLabour,
       }),
-    [bakeSettings, books.extras, books.overheads, catalogPrice, catalogue, historicalOrders, orders, range.from, range.until, recipes, todayIso],
+    [bakeSettings, books.extras, books.overheads, catalogPrice, catalogue, dayLabour, historicalOrders, mileage.overrides, mileage.rate, orders, range.from, range.until, recipes, soloMinutes, todayIso],
   );
   const [prompt, setPrompt] = useState<AdvicePrompt>("profit");
   const [remote, setRemote] = useState<{ prompt: AdvicePrompt; source: "local" | "llm"; advice: BusinessAdvice; figures: string } | null>(null);
@@ -156,7 +166,7 @@ export default function BusinessOverviewPanel({
   return (
     <section className="mt-6 space-y-6" role="tabpanel" aria-label="Business overview">
       <div>
-        <h2 className="text-xl font-semibold">Business overview</h2>
+        <h2 className="text-xl font-semibold">Full overview</h2>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
           {`Income is the menu sales on scheduled bookings and the local corporate test history. Canceled orders stay off this page${overview.canceledLeftOut > 0 ? ` (${overview.canceledLeftOut} left out)` : ""}. Direct costs follow the recipes, Cups Direct boxes, pots, and the oven electricity already pooled by delivery day. Fixed overheads and variable extras come from the overheads tab. Active VAT is £0.00.`}
         </p>
@@ -221,7 +231,7 @@ export default function BusinessOverviewPanel({
             value={overview.sales}
             detail={`${gbp(overview.wixSnapshotSales)} saved Wix · ${gbp(overview.localMockSales)} local test bookings · ${gbp(overview.historicalSales)} corporate test history`}
           />
-          <Figure label="Direct order and recipe costs" value={overview.direct} detail="Ingredients, boxes, pots, electricity, labour, fuel" />
+          <Figure label="Direct order and recipe costs" value={overview.direct} detail="Ingredients, boxes, pots, electricity, Sarah at £100 a day, extra staff, delivery mileage, delivery driver" />
           <Figure label="Fixed overheads for this book" value={overview.overheadForSpan} detail={`${gbp(overview.overheadMonthly)} a month · ${gbp(overview.overheadAnnual)} a year`} />
           <Figure label="Variable and extra costs" value={overview.extrasBook} detail={`${gbp(overview.extrasRecorded)} recorded in this session`} />
         </dl>
@@ -253,8 +263,10 @@ export default function BusinessOverviewPanel({
           <CostLine label="Cups Direct boxes" value={overview.boxes} />
           <CostLine label="Small pots" value={overview.pots} />
           <CostLine label="Oven electricity" value={overview.electricity} />
-          <CostLine label="Labour payout" value={overview.labour} />
-          <CostLine label="Delivery fuel" value={overview.fuel} />
+          <CostLine label="Sarah at £100 a day" value={overview.labour} />
+          <CostLine label="Extra staff" value={overview.extraStaff} />
+          <CostLine label="Delivery mileage" value={overview.fuel} />
+          <CostLine label="Delivery driver at £15/hr" value={overview.deliveryLabour} />
         </ul>
         {overview.uncostedLines > 0 ? (
           <p className="mt-3 text-sm text-[#5c5146]">{`${overview.uncostedLines} lines have no recipe, so their food cost is £0.00.`}</p>
@@ -344,8 +356,10 @@ function YearEnd({ overview }: { overview: BusinessOverview }) {
     { group: "Direct costs", label: "Cups Direct boxes", book: overview.boxes, ytd: ytd.boxes, annual: overview.boxes },
     { group: "Direct costs", label: "Small pots", book: overview.pots, ytd: ytd.pots, annual: overview.pots },
     { group: "Direct costs", label: "Oven electricity", book: overview.electricity, ytd: ytd.electricity, annual: overview.electricity },
-    { group: "Direct costs", label: "Labour payout", book: overview.labour, ytd: ytd.labour, annual: overview.labour },
-    { group: "Direct costs", label: "Delivery fuel", book: overview.fuel, ytd: ytd.fuel, annual: overview.fuel },
+    { group: "Direct costs", label: "Sarah at £100 a day", book: overview.labour, ytd: ytd.labour, annual: overview.labour },
+    { group: "Direct costs", label: "Extra staff", book: overview.extraStaff, ytd: ytd.extraStaff, annual: overview.extraStaff },
+    { group: "Direct costs", label: "Delivery mileage", book: overview.fuel, ytd: ytd.fuel, annual: overview.fuel },
+    { group: "Direct costs", label: "Delivery driver at £15/hr", book: overview.deliveryLabour, ytd: ytd.deliveryLabour, annual: overview.deliveryLabour },
     { group: "Direct costs", label: "Total direct costs", book: overview.direct, ytd: ytd.direct, annual: overview.direct },
     ...overview.overheads.map((item) => ({
       group: "Fixed overheads",
@@ -447,7 +461,7 @@ function VatPreview({ slice }: { slice: ProfitSlice }) {
     >
       <p className="text-xs font-semibold tracking-wide uppercase">If VAT registered — 20% VAT applied</p>
       <p className="mt-1 text-sm leading-6">
-        {`Preview only. Sarah is not VAT-registered, so this 20% figure is not live tax. The 20% is worked out of the ${gbp(slice.sales)} sale price. Labour and raw ingredients stay at 0% VAT, so their cost is unchanged. Boxes, pots, electricity, fuel, overheads, and extras are not reduced either.`}
+        {`Preview only. Sarah is not VAT-registered, so this 20% figure is not live tax. The 20% is worked out of the ${gbp(slice.sales)} sale price. Sarah's day rate, extra staff, the driver wage, and raw ingredients stay at 0% VAT, so their cost is unchanged. Boxes, pots, electricity, delivery mileage, overheads, and extras are not reduced either.`}
       </p>
       <dl className="mt-3 grid gap-3 sm:grid-cols-3">
         <div>

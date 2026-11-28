@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Mail } from "lucide-react";
 import {
   customerProfits,
@@ -20,6 +20,11 @@ import {
 import type { BakeSettings, CatalogueItem, EditableRecipe } from "@/lib/costing";
 import type { HistoricalCorporateOrder } from "@/lib/corporate-portal";
 import type { MenuItem, RecipeMatrixItem, UnifiedOrder } from "@/lib/mock-data";
+import { downloadDocumentPdf, downloadInvoicePdf } from "@/lib/invoice-pdf";
+import { bookInvoiceToDocument, orderToInvoice, summaryItemNames, type InvoiceDocumentModel } from "@/lib/invoice-view";
+import { termsFor } from "@/lib/invoice-template-store";
+import { InvoiceDocument, InvoiceTemplateButton } from "@/app/invoice-document";
+import { useCompanyAccounts } from "@/lib/company-registry";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = [
@@ -93,6 +98,8 @@ interface EmailLogEntry {
 }
 
 export default function CorporateAccountsPanel({
+  view = "summary",
+  onOpenBook,
   orders,
   historicalOrders,
   catalog,
@@ -102,7 +109,13 @@ export default function CorporateAccountsPanel({
   bakeSettings,
   defaultFrom,
   defaultTo,
+  menuPrices,
+  logo,
+  pendingOrderId,
+  part = "all",
 }: {
+  view?: "summary" | "book";
+  onOpenBook?: () => void;
   orders: UnifiedOrder[];
   historicalOrders: HistoricalCorporateOrder[];
   catalog: MenuItem[];
@@ -112,6 +125,10 @@ export default function CorporateAccountsPanel({
   bakeSettings: BakeSettings;
   defaultFrom: string;
   defaultTo: string;
+  menuPrices?: Map<string, number>;
+  logo?: string;
+  pendingOrderId?: string | null;
+  part?: "all" | "invoices" | "ledger";
 }) {
   const [invoices, setInvoices] = useState<CorporateInvoice[]>(() => initialInvoices());
   const [statusFilter, setStatusFilter] = useState<"ALL" | InvoiceStatus>("ALL");
@@ -123,6 +140,11 @@ export default function CorporateAccountsPanel({
   const [customerQuery, setCustomerQuery] = useState("");
   const [sortKey, setSortKey] = useState<"customer" | "orders" | "gross" | "supplyCost" | "profit" | "margin">("profit");
   const [sortAsc, setSortAsc] = useState(false);
+  const [bookPreview, setBookPreview] = useState<InvoiceDocumentModel | null>(null);
+  const priceMap = menuPrices ?? new Map(catalog.map((item) => [item.name.trim().toLowerCase(), item.priceVariants[0]?.price ?? 0]));
+  const pendingOrder = pendingOrderId ? orders.find((order) => order.id === pendingOrderId) ?? null : null;
+  const pendingModel = pendingOrder ? orderToInvoice(pendingOrder, priceMap) : null;
+  const shownInvoice = bookPreview ?? pendingModel;
 
   const report = useMemo(
     () => summariseAccounts(orders, historicalOrders, catalog, from, to, matrix, catalogue, recipes, bakeSettings),
@@ -147,6 +169,15 @@ export default function CorporateAccountsPanel({
   const customerSupply = customerOrders.reduce((sum, order) => sum + order.supplyCost, 0);
   const visibleInvoices = invoices.filter((invoice) => statusFilter === "ALL" || invoice.status === statusFilter);
   const rangeInvalid = Boolean(from && to && from > to);
+  const accounts = useCompanyAccounts();
+  const templateCompanies = useMemo(() => {
+    const names = new Set(accounts.map((account) => account.companyName));
+    for (const order of orders) {
+      const name = order.companyName?.trim();
+      if (name) names.add(name);
+    }
+    return [...names].sort((left, right) => left.localeCompare(right, "en-GB"));
+  }, [accounts, orders]);
 
   function markPaid(id: string) {
     setInvoices((current) => current.map((invoice) => (invoice.id === id ? markInvoicePaid(invoice, SESSION_TODAY) : invoice)));
@@ -158,10 +189,18 @@ export default function CorporateAccountsPanel({
     );
   }
 
+  useEffect(() => {
+    if (!pendingOrderId) return;
+    document.getElementById("live-invoice")?.scrollIntoView({ block: "start" });
+  }, [pendingOrderId]);
+
   function openEmail(invoice: CorporateInvoice) {
+    downloadInvoicePdf(invoice, termsFor(invoice.companyName));
     const message = invoiceMessage(invoice);
-    setEmailDraft({ invoiceId: invoice.id, ...message });
-    setEmailNotice("");
+    const body = `${message.body}\n\nThe invoice PDF has downloaded. Attach that file before you send.`;
+    setEmailDraft({ invoiceId: invoice.id, ...message, body });
+    setEmailNotice("The invoice PDF has downloaded. Attach that file to the email. This desk cannot place the file on the email by itself.");
+    window.location.href = mailtoHref({ ...message, body });
   }
 
   function saveEmail(event: FormEvent<HTMLFormElement>) {
@@ -178,10 +217,66 @@ export default function CorporateAccountsPanel({
     setEmailNotice(`Saved ${entry.invoiceId} for ${entry.to} in this session. No message left this browser.`);
   }
 
+  const rangedInvoices = invoices.filter((invoice) => (!from || invoice.issueDate >= from) && (!to || invoice.issueDate <= to));
+  const billed = rangedInvoices.reduce((sum, invoice) => sum + invoice.amount, 0);
+  const paid = rangedInvoices.filter((invoice) => invoice.status === "PAID").reduce((sum, invoice) => sum + invoice.amount, 0);
+  const outstanding = rangedInvoices.filter((invoice) => invoice.status !== "PAID").reduce((sum, invoice) => sum + invoice.amount, 0);
+
+  if (view === "summary") {
+    return (
+      <section className="mt-6" role="tabpanel" aria-label="Account overview">
+        <h2 className="text-xl font-semibold">Account and business overview</h2>
+        <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
+          Totals for the selected dates. Invoices, receipts, and the full cost pages are under Backend analytics and modeling.
+        </p>
+        <div className="mt-3 grid max-w-xl gap-3 sm:grid-cols-2">
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">From</span>
+            <input className={controlClass} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+          </label>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">To</span>
+            <input className={controlClass} type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+          </label>
+        </div>
+        <dl className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-lg border border-[#e4d5c3] bg-white p-4">
+            <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Total billed</dt>
+            <dd className="text-2xl font-semibold">{gbp(billed)}</dd>
+          </div>
+          <div className="rounded-lg border border-[#e4d5c3] bg-white p-4">
+            <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Total paid</dt>
+            <dd className="text-2xl font-semibold">{gbp(paid)}</dd>
+          </div>
+          <div className="rounded-lg border border-[#e4d5c3] bg-white p-4">
+            <dt className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Outstanding payments</dt>
+            <dd className="text-2xl font-semibold">{gbp(outstanding)}</dd>
+          </div>
+        </dl>
+        <p className="mt-4 max-w-3xl text-sm leading-6 text-[#5c5146]">
+          {`In this range, ingredient packs come to ${gbp(report.summary.morrisons)} across ${report.summary.orderCount} orders. Margin after those packs is ${gbp(report.summary.margin)}${report.summary.costPercent === null ? "" : `, about ${report.summary.costPercent}% of sales in ingredients`}.`}
+        </p>
+        {onOpenBook ? (
+          <button type="button" className={`${secondaryClass} mt-4`} onClick={onOpenBook}>
+            Open invoices
+          </button>
+        ) : null}
+      </section>
+    );
+  }
+
   return (
     <section className="mt-6 space-y-8" role="tabpanel" aria-label="Corporate accounts">
-      <div>
-        <h2 className="text-xl font-semibold">Invoices (Issued & Overdue)</h2>
+      {part !== "ledger" && shownInvoice ? (
+        <InvoiceDocument
+          model={shownInvoice}
+          logo={logo}
+          onDownload={(terms) => downloadDocumentPdf(shownInvoice, terms)}
+        />
+      ) : null}
+      {part !== "ledger" ? <div>
+        <InvoiceTemplateButton companies={templateCompanies} />
+        <h2 className="mt-4 text-xl font-semibold">Invoices (Issued & Overdue)</h2>
         <p className="mt-1 text-sm leading-6 text-[#5c5146]">
           Local invoice book for this browser session. Mark as paid, reissue, or open an email preview. Nothing is sent
           to Wix.
@@ -223,7 +318,15 @@ export default function CorporateAccountsPanel({
                   </td>
                   <td className="px-3 py-3">
                     <p className="font-medium">{invoice.companyName}</p>
-                    <p className="max-w-xs text-xs leading-5 text-[#5c5146]">{invoice.summary}</p>
+                    <div className="max-w-xs text-xs leading-5 text-[#5c5146]">
+                      {invoice.lines.length > 0
+                        ? invoice.lines.map((line, index) => (
+                            <p key={`${invoice.id}-${index}`}>{`${line.quantity} × ${line.description} @ £${line.price.toFixed(2)}`}</p>
+                          ))
+                        : summaryItemNames(invoice.summary).map((item, index) => (
+                            <p key={`${invoice.id}-${index}`}>{item}</p>
+                          ))}
+                    </div>
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap">{formatDate(invoice.dueDate)}</td>
                   <td className="px-3 py-3 font-semibold whitespace-nowrap">{gbp(invoice.amount)}</td>
@@ -245,6 +348,16 @@ export default function CorporateAccountsPanel({
                       <button type="button" className={secondaryClass} onClick={() => reissue(invoice.id)}>
                         Reissue
                       </button>
+                      <button
+                        type="button"
+                        className={secondaryClass}
+                        onClick={() => {
+                          setBookPreview(bookInvoiceToDocument(invoice));
+                          window.setTimeout(() => document.getElementById("live-invoice")?.scrollIntoView({ block: "start" }), 50);
+                        }}
+                      >
+                        View invoice
+                      </button>
                       <button type="button" className={secondaryClass} onClick={() => openEmail(invoice)}>
                         <Mail aria-hidden="true" size={16} />
                         Send via email
@@ -262,14 +375,15 @@ export default function CorporateAccountsPanel({
             <ul className="mt-2 space-y-2 text-sm">
               {emailLog.map((entry) => (
                 <li key={entry.id}>
-                  <span className="font-semibold">{entry.invoiceId}</span> to {entry.to} — {entry.subject}
+                  <span className="font-semibold">{entry.invoiceId}</span> to {entry.to}: {entry.subject}
                 </li>
               ))}
             </ul>
           </div>
         ) : null}
-      </div>
+      </div> : null}
 
+      {part !== "invoices" ? <>
       <div>
         <h2 className="text-xl font-semibold">Account overview</h2>
         <p className="mt-1 text-sm leading-6 text-[#5c5146]">
@@ -305,7 +419,7 @@ export default function CorporateAccountsPanel({
             <article className="rounded-lg border border-[#e4d5c3] bg-white p-4">
               <p className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Ingredient cost</p>
               <p className="mt-1 text-2xl font-semibold">
-                {report.summary.costPercent === null ? "—" : `${report.summary.costPercent}%`}
+                {report.summary.costPercent === null ? "n/a" : `${report.summary.costPercent}%`}
               </p>
               <p className="text-sm text-[#5c5146]">of order value</p>
             </article>
@@ -451,8 +565,9 @@ export default function CorporateAccountsPanel({
           </div>
         ) : null}
       </div>
+      </> : null}
 
-      {emailDraft ? (
+      {emailDraft && part !== "ledger" ? (
         <div className="fixed inset-0 z-40 flex items-end justify-center p-4 sm:items-center">
           <button
             type="button"

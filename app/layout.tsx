@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Scone Tea Party Ltd — Ops desk",
+  title: "Scone Tea Party Ltd: Ops desk",
   description:
     "Local prototype for corporate invoice-later orders, kitchen printouts, and Morrisons pack counts. Order dispatch stays mocked.",
 };

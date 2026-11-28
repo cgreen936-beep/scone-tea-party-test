@@ -8,6 +8,7 @@ import {
   type EditableRecipe,
 } from "@/lib/costing";
 import { findCorporateAccount, historicalOrderTotal, type CorporateAccount, type HistoricalCorporateOrder } from "@/lib/corporate-portal";
+import { summaryItemNames } from "@/lib/invoice-view";
 import { type MenuItem, type RecipeMatrixItem, type UnifiedOrder } from "@/lib/mock-data";
 
 export const SARAH_SCONE_NAME = "Sarah Scone";
@@ -26,6 +27,12 @@ export interface PortalSession {
 
 export type InvoiceStatus = "ISSUED" | "OVERDUE" | "PAID" | "REISSUED";
 
+export interface InvoiceItemLine {
+  description: string;
+  quantity: number;
+  price: number;
+}
+
 export interface CorporateInvoice {
   id: string;
   companyName: string;
@@ -37,6 +44,8 @@ export interface CorporateInvoice {
   paidDate?: string;
   reissueCount: number;
   summary: string;
+  /** Menu price for one item. Quantity times price is the line amount. */
+  lines: InvoiceItemLine[];
 }
 
 export interface AccountOrderView {
@@ -223,6 +232,12 @@ export const SEED_INVOICES: CorporateInvoice[] = [
     status: "ISSUED",
     reissueCount: 0,
     summary: "Sandwich platters, scones, and sausage rolls on invoice-later terms.",
+    lines: [
+      { description: "Extra Large Classic Sandwich Platter", quantity: 2, price: 27 },
+      { description: "Large Classic Sandwich Platter", quantity: 3, price: 18 },
+      { description: "Classic Flavours Scone Platter, Large (12 Scones)", quantity: 2, price: 18 },
+      { description: "Pork Sausage Rolls", quantity: 3, price: 14 },
+    ],
   },
   {
     id: "INV-2394",
@@ -234,6 +249,12 @@ export const SEED_INVOICES: CorporateInvoice[] = [
     status: "OVERDUE",
     reissueCount: 0,
     summary: "Sandwich platters and traybakes. Payment was due 19 November 2026.",
+    lines: [
+      { description: "Large Classic Sandwich Platter", quantity: 5, price: 18 },
+      { description: "Small Classic Sandwich Platter", quantity: 1, price: 10 },
+      { description: "Biscoff Traybake Cake", quantity: 2, price: 15 },
+      { description: "Lemon Traybake Cake", quantity: 1, price: 12.5 },
+    ],
   },
   {
     id: "INV-2388",
@@ -246,6 +267,11 @@ export const SEED_INVOICES: CorporateInvoice[] = [
     paidDate: "2026-11-14",
     reissueCount: 0,
     summary: "Vegetarian platters and Biscoff traybakes.",
+    lines: [
+      { description: "Extra Large Vegetarian Sandwich Platter", quantity: 4, price: 27 },
+      { description: "Large Vegetarian Sandwich Platter", quantity: 4, price: 18 },
+      { description: "Biscoff Traybake Cake", quantity: 2, price: 15 },
+    ],
   },
   {
     id: "INV-2410",
@@ -257,6 +283,12 @@ export const SEED_INVOICES: CorporateInvoice[] = [
     status: "ISSUED",
     reissueCount: 0,
     summary: "PO-NHS-88412. Ham sandwiches, mixed scones, and a gluten-free platter.",
+    lines: [
+      { description: "Extra Large Classic Sandwich Platter", quantity: 1, price: 27 },
+      { description: "Large Classic Sandwich Platter", quantity: 2, price: 18 },
+      { description: "Classic Flavours Scone Platter, Medium (8 Scones)", quantity: 2, price: 13.5 },
+      { description: "Gluten Free Sandwich Platter", quantity: 1, price: 11.5 },
+    ],
   },
   {
     id: "INV-2371",
@@ -268,11 +300,16 @@ export const SEED_INVOICES: CorporateInvoice[] = [
     status: "REISSUED",
     reissueCount: 1,
     summary: "Reissued after a purchase-order correction. Sausage rolls and lemon traybake.",
+    lines: [
+      { description: "Pork Sausage Rolls", quantity: 1, price: 14 },
+      { description: "Christmas Sausage Rolls", quantity: 2, price: 16 },
+      { description: "Lemon Traybake Cake", quantity: 4, price: 12.5 },
+    ],
   },
 ];
 
 export function initialInvoices(): CorporateInvoice[] {
-  return SEED_INVOICES.map((invoice) => ({ ...invoice }));
+  return SEED_INVOICES.map((invoice) => ({ ...invoice, lines: invoice.lines.map((line) => ({ ...line })) }));
 }
 
 export function openPortalSession(
@@ -324,10 +361,18 @@ export function invoiceMessage(invoice: CorporateInvoice): { to: string; subject
     `Hello ${invoice.companyName},`,
     "",
     `Invoice ${invoice.id}`,
-    `Amount £${invoice.amount.toFixed(2)}`,
     reissueLine,
     paymentLine,
-    invoice.summary,
+    "",
+    "Items",
+    ...(invoice.lines.length > 0
+      ? invoice.lines.map((line) => {
+          const amount = Math.round(line.quantity * line.price * 100) / 100;
+          return `${line.quantity} x ${line.description} at £${line.price.toFixed(2)} = £${amount.toFixed(2)}`;
+        })
+      : summaryItemNames(invoice.summary)),
+    "",
+    `Total £${invoice.amount.toFixed(2)}`,
     "",
     "Scone Tea Party Ltd",
     "This note stays in the browser session. It is not sent to Wix.",

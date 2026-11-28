@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bookedOrdersFromSnapshot, scheduleRawOrders, WIX_DELIVERY_SLOT_UNTIL } from "../lib/wix-orders";
+import { assertWixReadOnly } from "../lib/wix-guard";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -172,6 +173,7 @@ async function queryAll(
   if (!ALLOWED_URLS.has(url)) {
     throw new Error(`Blocked a call that is not a read-only query: ${url}`);
   }
+  assertWixReadOnly(url, "POST", bodyForCursor(undefined));
   const probe = bodyForCursor(undefined);
   const probeKeys = Object.keys(probe);
   if (probeKeys.length !== 1 || (probeKeys[0] !== "search" && probeKeys[0] !== "query")) {
@@ -183,6 +185,8 @@ async function queryAll(
   let cursor: string | undefined;
 
   for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const body = bodyForCursor(cursor);
+    assertWixReadOnly(url, "POST", body);
     const response = await fetch(url, {
       method: "POST",
       headers: {
@@ -190,7 +194,7 @@ async function queryAll(
         "Content-Type": "application/json",
         "wix-site-id": siteId,
       },
-      body: JSON.stringify(bodyForCursor(cursor)),
+      body: JSON.stringify(body),
     });
 
     if (!response.ok) {

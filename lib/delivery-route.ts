@@ -1,5 +1,5 @@
 /**
- * Driving order from Knutton (ST5). Distances use UK postcode centroids for
+ * Driving order from Silverdale (ST5). Distances use UK postcode centroids for
  * Staffordshire and nearby districts, with a road factor on the straight line.
  * The same function runs in the browser and on the server, so the page does
  * not wait on a network call.
@@ -72,7 +72,7 @@ export interface DayRoutePlan {
   summary: string;
 }
 
-const DEPOT = { lat: 53.0128, lng: -2.2475 };
+const DEPOT = { lat: 53.016, lng: -2.273 };
 const ROAD_FACTOR = 1.35;
 const LOCAL_MPH = 22;
 
@@ -160,7 +160,7 @@ function planDay(date: string, orders: RouteOrder[]): DayRoutePlan {
       tightSlots: [],
       summary:
         collections.length > 0
-          ? "Collections only, at Knutton (ST5). There is no driving loop today."
+          ? "Collections only, at Silverdale (ST5). There is no driving loop today."
           : "No drops on this day.",
     };
   }
@@ -494,10 +494,10 @@ function summaryFor(input: {
       ? ` ${input.roughCount} stop${input.roughCount === 1 ? " has" : "s have"} no recognised Staffordshire postcode, so that position is approximate.`
       : "";
   if (input.single) {
-    return `${clash}One delivery. Leave Knutton (ST5), make the drop, and come back, about ${input.bookedMiles.toFixed(1)} miles. No time change to ask for.${rough}`;
+    return `${clash}One delivery. Leave Silverdale (ST5), make the drop, and come back, about ${input.bookedMiles.toFixed(1)} miles. No time change to ask for.${rough}`;
   }
   if (input.aligned || input.rings.length === 0) {
-    return `${clash}Booked times already follow a sensible loop from Knutton (ST5), about ${input.bookedMiles.toFixed(1)} miles there and back. No one needs a different slot.${rough}`;
+    return `${clash}Booked times already follow a sensible loop from Silverdale (ST5), about ${input.bookedMiles.toFixed(1)} miles there and back. No one needs a different slot.${rough}`;
   }
   const calls = input.rings
     .map((ring) => {
@@ -505,17 +505,17 @@ function summaryFor(input: {
       return `Ring ${who} about ${ring.postcode}: booked ${ring.currentWindow}, ask for ${ring.suggestedWindow}.`;
     })
     .join(" ");
-  return `${clash}Keeping the booked times is about ${input.bookedMiles.toFixed(1)} miles from Knutton (ST5) and back. A geographically shorter loop is about ${input.efficientMiles.toFixed(1)} miles, saving about ${input.milesSaved.toFixed(1)} miles and ${input.minutesSaved} minutes. ${calls}${rough}`;
+  return `${clash}Keeping the booked times is about ${input.bookedMiles.toFixed(1)} miles from Silverdale (ST5) and back. A geographically shorter loop is about ${input.efficientMiles.toFixed(1)} miles, saving about ${input.milesSaved.toFixed(1)} miles and ${input.minutesSaved} minutes. ${calls}${rough}`;
 }
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-/** Fuel only, about £0.20 a mile for the van. The booked-time loop already includes the return to Knutton. */
-export const FUEL_POUNDS_PER_MILE = 0.2;
+/** Mileage for the van. The booked-time loop already includes the return to Silverdale. */
+export const FUEL_POUNDS_PER_MILE = 0.35;
 
-export function fuelCostForMiles(miles: number): number {
-  if (!Number.isFinite(miles) || miles <= 0) return 0;
-  return Math.round(miles * FUEL_POUNDS_PER_MILE * 100) / 100;
+export function fuelCostForMiles(miles: number, rate = FUEL_POUNDS_PER_MILE): number {
+  if (!Number.isFinite(miles) || miles <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
+  return Math.round(miles * rate * 100) / 100;
 }

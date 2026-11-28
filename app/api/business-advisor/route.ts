@@ -1,6 +1,10 @@
 import { adviseFromSnapshot } from "@/lib/business-advisor-server";
+import { adviseDeliveryTime } from "@/lib/delivery-time-server";
+import type { DeliveryTimeCounts } from "@/lib/delivery-time";
+import { adviseOnIssues } from "@/lib/issue-oversight-server";
 import type { AdvicePrompt } from "@/lib/business-advice";
 import type { BusinessOverview } from "@/lib/business-overview";
+import { parseIssueBrief } from "../issue-oversight/route";
 import { connection } from "next/server";
 
 const PROMPTS = new Set<AdvicePrompt>(["profit", "yearly", "vat"]);
@@ -12,6 +16,18 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return Response.json({ error: "Expected a JSON body." }, { status: 400 });
+  }
+  if (body && typeof body === "object" && (body as { prompt?: unknown }).prompt === "staffing") {
+    const brief = parseIssueBrief(body);
+    if (!brief) return Response.json({ error: "Expected stock, delivery, and staffing totals only." }, { status: 400 });
+    const result = await adviseOnIssues(brief);
+    return Response.json(result, { headers: { "Cache-Control": "no-store" } });
+  }
+  if (body && typeof body === "object" && (body as { prompt?: unknown }).prompt === "delivery-time") {
+    const days = parseDeliveryDays(body);
+    if (!days) return Response.json({ error: "Expected delivery counts only." }, { status: 400 });
+    const result = await adviseDeliveryTime(days);
+    return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   }
   const parsed = parseSnapshot(body);
   if (!parsed) return Response.json({ error: "Expected a business snapshot with totals only." }, { status: 400 });
@@ -43,6 +59,8 @@ function parseSnapshot(value: unknown): { prompt: AdvicePrompt; overview: Busine
     "electricity",
     "labour",
     "fuel",
+    "deliveryLabour",
+    "extraStaff",
     "direct",
     "uncostedLines",
     "overheadMonthly",
@@ -97,6 +115,8 @@ function parseSnapshot(value: unknown): { prompt: AdvicePrompt; overview: Busine
       electricity: parsedNumbers.electricity,
       labour: parsedNumbers.labour,
       fuel: parsedNumbers.fuel,
+      deliveryLabour: parsedNumbers.deliveryLabour,
+      extraStaff: parsedNumbers.extraStaff,
       direct: parsedNumbers.direct,
       uncostedLines: parsedNumbers.uncostedLines,
       overheads,
@@ -169,7 +189,7 @@ function parseMonths(value: unknown): BusinessOverview["months"] | null {
 function parseParts(value: unknown): BusinessOverview["yearToDateParts"] | null {
   if (!value || typeof value !== "object") return null;
   const item = value as Record<string, unknown>;
-  const keys = ["sales", "scheduledSales", "historicalSales", "ingredients", "boxes", "pots", "electricity", "labour", "fuel", "direct", "uncostedLines"] as const;
+  const keys = ["sales", "scheduledSales", "historicalSales", "ingredients", "boxes", "pots", "electricity", "labour", "fuel", "deliveryLabour", "extraStaff", "direct", "uncostedLines"] as const;
   const parts = {} as BusinessOverview["yearToDateParts"];
   for (const key of keys) {
     const amount = finite(item[key]);
@@ -203,6 +223,52 @@ function parseSlice(value: unknown): BusinessOverview["book"] | null {
     slice[key] = amount;
   }
   return slice;
+}
+
+function parseDeliveryDays(value: unknown): DeliveryTimeCounts[] | null {
+  if (!value || typeof value !== "object") return null;
+  if (JSON.stringify(value).length > 12000) return null;
+  if (containsPersonalData(value)) return null;
+  const body = value as { days?: unknown; mileageRate?: unknown; soloMinutes?: unknown };
+  if (!Array.isArray(body.days) || body.days.length === 0 || body.days.length > 14) return null;
+  const mileageRate = body.mileageRate === undefined ? undefined : finite(body.mileageRate);
+  const soloMinutes = body.soloMinutes === undefined ? undefined : finite(body.soloMinutes);
+  if (mileageRate === null || soloMinutes === null) return null;
+  const days: DeliveryTimeCounts[] = [];
+  for (const entry of body.days) {
+    if (!entry || typeof entry !== "object") return null;
+    const row = entry as Record<string, unknown>;
+    const date = dateText(row.date, false);
+    const routeMiles = finite(row.routeMiles);
+    const miles = finite(row.miles);
+    const drops = finite(row.drops);
+    const collections = finite(row.collections);
+    const tightDrops = finite(row.tightDrops);
+    const tightSpanMinutes = finite(row.tightSpanMinutes);
+    const productionMinutes = finite(row.productionMinutes);
+    if (!date || routeMiles === null || miles === null || drops === null || collections === null || tightDrops === null || tightSpanMinutes === null || productionMinutes === null) return null;
+    if (!Array.isArray(row.areas) || row.areas.length > 6) return null;
+    const areas: string[] = [];
+    for (const area of row.areas) {
+      const label = shortLabel(area);
+      if (!label) return null;
+      areas.push(label);
+    }
+    days.push({
+      date,
+      routeMiles,
+      miles,
+      drops,
+      collections,
+      tightDrops,
+      tightSpanMinutes,
+      areas,
+      productionMinutes,
+      mileageRate,
+      soloMinutes,
+    });
+  }
+  return days;
 }
 
 function finite(value: unknown): number | null {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { DEFAULT_MENU_TEMPLATES, type MenuTemplate } from "@/lib/corporate-portal";
+import { DEFAULT_MENU_TEMPLATES, MENU_SIZE_BRACKETS, type MenuTemplate, type MenuTemplatePick } from "@/lib/corporate-portal";
 
 const STORAGE_KEY = "scone-sarah-menu-templates";
 const IDS = new Set(["basic", "standard", "deluxe"]);
@@ -16,6 +16,20 @@ function text(value: unknown, limit: number): string {
   return typeof value === "string" ? value.trim().slice(0, limit) : "";
 }
 
+function picksFrom(value: unknown, fallback: MenuTemplatePick[]): MenuTemplatePick[] {
+  if (!Array.isArray(value)) return fallback.map((pick) => ({ ...pick }));
+  const rows = value.slice(0, 16).flatMap((pick) => {
+    if (!pick || typeof pick !== "object") return [];
+    const item = pick as Record<string, unknown>;
+    const name = text(item.name, 80);
+    const portion = text(item.portion, 120);
+    const covers = typeof item.covers === "number" && item.covers > 0 ? Math.round(item.covers) : 0;
+    if (!name || !portion || covers <= 0) return [];
+    return [{ name, covers, portion }];
+  });
+  return rows.length > 0 ? rows : fallback.map((pick) => ({ ...pick }));
+}
+
 function templatesFrom(value: unknown): MenuTemplate[] | null {
   if (!Array.isArray(value)) return null;
   const rows: MenuTemplate[] = [];
@@ -25,21 +39,18 @@ function templatesFrom(value: unknown): MenuTemplate[] | null {
     const id = text(row.id, 20);
     const fallback = DEFAULT_MENU_TEMPLATES.find((tier) => tier.id === id);
     if (!fallback || !IDS.has(id) || rows.some((tier) => tier.id === id)) return null;
-    const picks = Array.isArray(row.picks) ? row.picks : [];
-    const nextPicks = picks.slice(0, 8).flatMap((pick) => {
-      if (!pick || typeof pick !== "object") return [];
-      const item = pick as Record<string, unknown>;
-      const name = text(item.name, 80);
-      const portion = text(item.portion, 120);
-      const covers = typeof item.covers === "number" && item.covers > 0 ? Math.round(item.covers) : 0;
-      if (!name || !portion || covers <= 0) return [];
-      return [{ name, covers, portion }];
-    });
+    const picks = picksFrom(row.picks, fallback.picks);
+    const storedSizes = row.sizes && typeof row.sizes === "object" ? (row.sizes as Record<string, unknown>) : null;
+    const sizes = {} as MenuTemplate["sizes"];
+    for (const size of MENU_SIZE_BRACKETS) {
+      sizes[size] = picksFrom(storedSizes?.[String(size)], picks);
+    }
     rows.push({
       id: fallback.id,
       label: fallback.label,
       blurb: fallback.blurb,
-      picks: nextPicks.length > 0 ? nextPicks : fallback.picks,
+      picks: sizes[20],
+      sizes,
     });
   }
   return rows.length === 3 ? rows : null;
