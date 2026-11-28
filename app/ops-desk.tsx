@@ -92,20 +92,15 @@ import {
   type RecipeMatrixItem,
   type UnifiedOrder,
 } from "@/lib/mock-data";
-import {
-  dispatchMockWixOrder,
-  getMockWixDispatchQuota,
-  mergeBookedOrders,
-  MOCK_WIX_DISPATCH_LIMIT,
-  WIX_SCHEDULE_FROM,
-  WIX_SCHEDULE_UNTIL,
-} from "@/lib/wix-orders";
+import { mergeBookedOrders, WIX_SCHEDULE_FROM, WIX_SCHEDULE_UNTIL } from "@/lib/wix-orders";
 import { mergePulledWixOrders, pushCorporateOrderToWix, type ReadonlyPullResult } from "@/lib/wix-guard";
+import { confirmCorporateSubmission, noteCorporateWixHold, saveCorporateSubmission, useCorporateSubmissions } from "@/lib/corporate-submissions";
 import { normalizeLocalOrder } from "@/lib/wix-order-fields";
 
 type TabId =
   | "home"
   | "portal"
+  | "corporate-orders"
   | "schedule"
   | "warnings"
   | "ingredients"
@@ -211,6 +206,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: Array<{ id: TabId; l
     label: "Corporate customers",
     items: [
       { id: "portal", label: "Create an order" },
+      { id: "corporate-orders", label: "Corporate orders" },
       { id: "accounts", label: "Account overview" },
     ],
   },
@@ -895,7 +891,7 @@ export default function OpsDesk({
     updateDeskEdits((edits) => ({ ...edits, stock: next }));
   };
   const [bakeSettings, setBakeSettings] = useState<BakeSettings>(DEFAULT_BAKE_SETTINGS);
-  const [orders, setOrders] = useState<UnifiedOrder[]>(() =>
+  const [sessionOrders, setOrders] = useState<UnifiedOrder[]>(() =>
     mergeBookedOrders(
       INITIAL_ORDERS.filter((order) => !isLocalMockBookingId(order.id)),
       bookedOrders,
@@ -920,6 +916,17 @@ export default function OpsDesk({
   const [addressDraft, setAddressDraft] = useState("");
   const [addressLabel, setAddressLabel] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([]);
+  const [lineEditKey, setLineEditKey] = useState<string | null>(null);
+  const [menuEdit, setMenuEdit] = useState<{ tierId: string; index: number } | null>(null);
+  const corporateSubmissions = useCorporateSubmissions();
+  const orders = useMemo(() => {
+    const ids = new Set(sessionOrders.map((order) => order.id));
+    const extra = corporateSubmissions
+      .filter((entry) => entry.review === "confirmed" && !ids.has(entry.order.id))
+      .map((entry) => entry.order);
+    return extra.length > 0 ? [...sessionOrders, ...extra] : sessionOrders;
+  }, [corporateSubmissions, sessionOrders]);
+  const [reviewNote, setReviewNote] = useState("");
   const [sectionFilter, setSectionFilter] = useState("All");
   const [menuQuery, setMenuQuery] = useState("");
   const [modalItem, setModalItem] = useState<MenuItem | null>(null);
@@ -966,11 +973,6 @@ export default function OpsDesk({
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const menuTemplates = useMenuTemplates();
-  const [quota, setQuota] = useState({
-    used: 0,
-    remaining: MOCK_WIX_DISPATCH_LIMIT,
-    limit: MOCK_WIX_DISPATCH_LIMIT,
-  });
   const initialStart = coverage.start < WIX_SCHEDULE_FROM ? coverage.start : WIX_SCHEDULE_FROM;
   const initialEnd = coverage.end > scheduleUntil ? coverage.end : scheduleUntil;
   const seededRange = useSyncExternalStore(rememberUkRange, readUkRange, readUkRangeOnServer);
@@ -1618,18 +1620,45 @@ export default function OpsDesk({
     setFormError("");
   }
 
+  function catalogItemFor(item: { catalogItemId: string; name: string }): MenuItem | undefined {
+    return catalog.find((entry) => entry.id === item.catalogItemId) ?? catalog.find((entry) => entry.name === item.name);
+  }
+
   function draftFromHistory(item: HistoricalOrderLine | SuggestedLine, key: string): DraftLine {
-    const catalogItem = catalog.find((entry) => entry.id === item.catalogItemId);
+    const catalogItem = catalogItemFor(item);
+    const named = catalogItem?.priceVariants.find((variant) => variant.option === item.variant);
+    const variant = named ?? catalogItem?.priceVariants[0];
+    const carried = item.modifiers && Object.keys(item.modifiers).length > 0 ? item.modifiers : undefined;
+    const modifiers = carried ?? (catalogItem ? defaultModifiers(catalogItem) : undefined);
+    const usable = catalogItem && modifierChoiceError(catalogItem.modifierGroups, modifiers ?? {}) ? defaultModifiers(catalogItem) : modifiers;
     return {
       key,
-      catalogItemId: item.catalogItemId,
+      catalogItemId: catalogItem?.id ?? item.catalogItemId,
       name: catalogItem?.name ?? item.name,
       imageUrl: catalogItem?.imageUrl ?? item.imageUrl,
-      variant: item.variant,
+      variant: variant?.option ?? item.variant,
       quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      modifiers: item.modifiers,
+      unitPrice: variant?.price ?? item.unitPrice,
+      modifiers: usable,
     };
+  }
+
+  function mergeDraftLines(incoming: DraftLine[]) {
+    setLines((current) => {
+      const next = [...current];
+      for (const line of incoming) {
+        const match = next.findIndex(
+          (entry) =>
+            entry.catalogItemId === line.catalogItemId &&
+            entry.variant === line.variant &&
+            modifierText(entry.modifiers) === modifierText(line.modifiers) &&
+            (entry.specialInstructions ?? "") === (line.specialInstructions ?? ""),
+        );
+        if (match >= 0) next[match] = { ...next[match], quantity: Math.min(99, next[match].quantity + line.quantity) };
+        else next.push(line);
+      }
+      return next;
+    });
   }
 
   function enterSession(next: PortalSession) {
@@ -1715,11 +1744,30 @@ export default function OpsDesk({
   }
 
   function orderAgain(order: HistoricalCorporateOrder) {
-    setLines(order.lineItems.map((item, index) => draftFromHistory(item, `${order.id}-${index}`)));
+    mergeDraftLines(order.lineItems.map((item, index) => draftFromHistory(item, `${order.id}-${index}-${Date.now()}`)));
     setFormError("");
-    setNotice(
-      `Basket replaced with ${order.id} for ${order.headcount} people. Invoice Later is unchanged. Wix was not contacted.`,
-    );
+    setNotice(`Added ${order.id} to this order. Use Change options on a basket line to pick flavours or fillings. Nothing was sent to Wix.`);
+  }
+
+  function reuseHistoryLine(item: HistoricalOrderLine, key: string) {
+    const draft = draftFromHistory(item, `${key}-${Date.now()}`);
+    const menuItem = catalogItemFor(draft);
+    if (menuItem && needsCustomize(menuItem)) {
+      setLineEditKey(null);
+      setMenuEdit(null);
+      setModalError("");
+      setModalItem(menuItem);
+      setModalDraft({
+        variant: draft.variant && menuItem.priceVariants.some((variant) => variant.option === draft.variant) ? draft.variant : menuItem.priceVariants[0]?.option ?? "",
+        modifiers: { ...defaultModifiers(menuItem), ...(draft.modifiers ?? {}) },
+        quantity: draft.quantity,
+        note: "",
+      });
+      return;
+    }
+    mergeDraftLines([draft]);
+    setFormError("");
+    setNotice(`Added ${draft.name} to this order. Nothing was sent to Wix.`);
   }
 
   function draftKey(tierId: string): string {
@@ -1779,13 +1827,27 @@ export default function OpsDesk({
   }
 
   function addTier(tier: MenuTierOption) {
-    const lines = linesFor(tier);
-    if (!menuTiers || lines.length === 0) return;
-    setLines(lines.map((item, index) => draftFromHistory(item, `tier-${tier.id}-${menuTiers.headcount}-${index}`)));
+    const picked = linesFor(tier);
+    if (!menuTiers || picked.length === 0) return;
+    mergeDraftLines(picked.map((item, index) => draftFromHistory(item, `tier-${tier.id}-${menuTiers.headcount}-${index}-${Date.now()}`)));
     setFormError("");
-    setNotice(
-      `Basket replaced with the ${tier.label} menu for ${menuTiers.headcount} people at ${gbp(tier.perPerson)} per person. Invoice Later is unchanged. Wix was not contacted.`,
-    );
+    setNotice(`Added the ${tier.label} menu for ${menuTiers.headcount} people to this order. Invoice Later is unchanged. Nothing was sent to Wix.`);
+  }
+
+  function openSuggestedLine(tier: MenuTierOption, index: number) {
+    const line = linesFor(tier)[index];
+    const menuItem = line ? catalogItemFor(line) : undefined;
+    if (!line || !menuItem) return;
+    setMenuEdit({ tierId: tier.id, index });
+    setLineEditKey(null);
+    setModalError("");
+    setModalItem(menuItem);
+    setModalDraft({
+      variant: line.variant && menuItem.priceVariants.some((variant) => variant.option === line.variant) ? line.variant : menuItem.priceVariants[0]?.option ?? "",
+      modifiers: { ...defaultModifiers(menuItem), ...(line.modifiers ?? {}) },
+      quantity: line.quantity,
+      note: "",
+    });
   }
 
   function keepDraftEnd(current: string | null): string {
@@ -2004,7 +2066,16 @@ export default function OpsDesk({
     setForm((current) => ({ ...current, [key]: value }));
   }
 
+  function closeModal() {
+    setModalItem(null);
+    setModalError("");
+    setLineEditKey(null);
+    setMenuEdit(null);
+  }
+
   function openItem(item: MenuItem, quantity = 1) {
+    setLineEditKey(null);
+    setMenuEdit(null);
     setModalItem(item);
     setModalError("");
     setModalDraft({
@@ -2012,6 +2083,21 @@ export default function OpsDesk({
       modifiers: defaultModifiers(item),
       quantity: Math.min(99, Math.max(1, Math.floor(quantity) || 1)),
       note: "",
+    });
+  }
+
+  function openBasketLine(line: DraftLine) {
+    const item = catalogItemFor(line);
+    if (!item) return;
+    setLineEditKey(line.key);
+    setMenuEdit(null);
+    setModalError("");
+    setModalItem(item);
+    setModalDraft({
+      variant: line.variant && item.priceVariants.some((variant) => variant.option === line.variant) ? line.variant : item.priceVariants[0]?.option ?? "",
+      modifiers: { ...defaultModifiers(item), ...(line.modifiers ?? {}) },
+      quantity: line.quantity,
+      note: line.specialInstructions ?? "",
     });
   }
 
@@ -2040,6 +2126,43 @@ export default function OpsDesk({
       Object.entries(modalDraft.modifiers).filter(([, value]) => value.trim()),
     );
     const note = modalDraft.note.trim();
+    if (menuEdit && menuTiers) {
+      const tier = menuTiers.tiers.find((entry) => entry.id === menuEdit.tierId);
+      if (tier) {
+        setMenuDrafts((current) => {
+          const base = current[draftKey(menuEdit.tierId)] ?? tier.lines;
+          if (!base[menuEdit.index]) return current;
+          const next = base.map((line, index) =>
+            index === menuEdit.index
+              ? { ...line, variant: modalVariant.option, quantity, unitPrice: modalVariant.price, modifiers }
+              : line,
+          );
+          return { ...current, [draftKey(menuEdit.tierId)]: next };
+        });
+      }
+      closeModal();
+      setFormError("");
+      return;
+    }
+    if (lineEditKey) {
+      setLines((current) =>
+        current.map((line) =>
+          line.key === lineEditKey
+            ? {
+                ...line,
+                variant: modalVariant.option,
+                quantity,
+                unitPrice: modalVariant.price,
+                modifiers,
+                specialInstructions: note || undefined,
+              }
+            : line,
+        ),
+      );
+      closeModal();
+      setFormError("");
+      return;
+    }
     setLines((current) => {
       const match = current.findIndex(
         (line) =>
@@ -2068,8 +2191,7 @@ export default function OpsDesk({
         },
       ];
     });
-    setModalItem(null);
-    setModalError("");
+    closeModal();
     setFormError("");
   }
 
@@ -2111,8 +2233,14 @@ export default function OpsDesk({
       setFormError("Add at least one item before saving the order.");
       return;
     }
-    if (quota.remaining <= 0) {
-      setFormError("Mock Wix dispatch blocked: maximum 5 calls per rolling 60-minute window.");
+    const choiceProblem = lines
+      .map((line) => {
+        const item = catalogItemFor(line);
+        return item ? modifierChoiceError(item.modifierGroups, line.modifiers ?? {}) : "";
+      })
+      .find(Boolean);
+    if (choiceProblem) {
+      setFormError(choiceProblem);
       return;
     }
 
@@ -2121,27 +2249,19 @@ export default function OpsDesk({
       id: linkedBookingId || `CORP-${Date.now().toString(36).toUpperCase()}`,
       companyName: form.companyName.trim(),
       contactName: form.contactName.trim(),
+      syncHold: true,
     });
 
     submitting.current = true;
-    const pushed = pushCorporateOrderToWix(order);
-    const result = dispatchMockWixOrder(pushed.order);
+    saveCorporateSubmission(order);
     submitting.current = false;
-    setQuota(getMockWixDispatchQuota());
 
-    if (!result.ok) {
-      setFormError(result.error);
-      setNotice("");
-      return;
-    }
-
-    setOrders((current) => [...current.filter((entry) => entry.id !== result.order.id), result.order]);
     if (linkedBookingId) {
-      const lineNote = result.order.lineItems.map((line) => `${line.quantity} ${line.name}`).join("\n");
+      const lineNote = order.lineItems.map((line) => `${line.quantity} ${line.name}`).join("\n");
       void syncBookingLines(linkedBookingId, lineNote);
       setLinkedBookingId("");
     }
-    rememberClient(stableCompany(result.order.companyName ?? form.companyName), {
+    rememberClient(stableCompany(order.companyName ?? form.companyName), {
       contactName: form.contactName,
       email: form.contactEmail,
       phone: form.contactPhone,
@@ -2151,17 +2271,30 @@ export default function OpsDesk({
     });
     setLines([]);
     setFormError("");
+    setNotice(
+      `Order ${order.id} is saved for Sarah as invoice later. She confirms it on Corporate orders before any Wix step. Nothing was sent to Wix.`,
+    );
+  }
+
+  function confirmCorporateOrder(id: string) {
+    const order = confirmCorporateSubmission(id);
+    if (!order) return;
+    setOrders((current) => [...current.filter((entry) => entry.id !== order.id), order]);
     setDraftTouched(true);
     setAppliedTouched(true);
-    setDraftPreset(null);
-    setChosenPreset(null);
-    setDraftStart((current) => widenDate(current ?? seededStart, result.order.deliveryDate, "start"));
-    setDraftEnd((current) => widenDate(current ?? seededEnd, result.order.deliveryDate, "end"));
-    setChosenStart((current) => widenDate(current ?? seededStart, result.order.deliveryDate, "start"));
-    setChosenEnd((current) => widenDate(current ?? seededEnd, result.order.deliveryDate, "end"));
-    setNotice(
-      `Order ${result.order.id} is confirmed for ${formatDate(result.order.deliveryDate)}. It is on the Master Schedule and in the ingredient calculator. ${pushed.reason} ${result.callsRemaining} mock dispatch${result.callsRemaining === 1 ? "" : "es"} left in this hour.`,
-    );
+    setDraftStart((current) => widenDate(current ?? seededStart, order.deliveryDate, "start"));
+    setDraftEnd((current) => widenDate(current ?? seededEnd, order.deliveryDate, "end"));
+    setChosenStart((current) => widenDate(current ?? seededStart, order.deliveryDate, "start"));
+    setChosenEnd((current) => widenDate(current ?? seededEnd, order.deliveryDate, "end"));
+    setReviewNote(`Order ${order.id} is confirmed for ${formatDate(order.deliveryDate)}. It is on the schedule. Commit to Wix stays locked until you choose it.`);
+  }
+
+  function commitCorporateOrder(id: string) {
+    const entry = corporateSubmissions.find((row) => row.order.id === id);
+    if (!entry || entry.review !== "confirmed") return;
+    const pushed = pushCorporateOrderToWix(entry.order);
+    noteCorporateWixHold(id, pushed.reason);
+    setReviewNote(`${pushed.reason} Order ${id} was not sent to Wix.`);
   }
 
   function printSection(target: PrintTarget) {
@@ -2316,7 +2449,24 @@ export default function OpsDesk({
             <p className="text-sm font-semibold">Sarah&apos;s desk</p>
           </div>
           <nav className="flex gap-1 overflow-x-auto px-2 pb-3 lg:block lg:space-y-1 lg:px-2" aria-label="Desk pages">
-            {STAFF_LINKS.slice(0, 4).map((item) => (
+            {STAFF_LINKS.slice(0, 2).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === item.id ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
+                onClick={() => openPage(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === "corporate-orders" ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
+              onClick={() => openPage("corporate-orders")}
+            >
+              {`Corporate orders${corporateSubmissions.some((entry) => entry.review === "submitted") ? ` (${corporateSubmissions.filter((entry) => entry.review === "submitted").length})` : ""}`}
+            </button>
+            {STAFF_LINKS.slice(2, 4).map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -2623,10 +2773,11 @@ export default function OpsDesk({
 
                 {session.companyName ? (
                 <>
-                <div className="mt-6">
-                  <h2 className="text-xl font-semibold">Past orders</h2>
-                  <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-                    {`The last ${recentHistory.length} delivered orders. Open a box to see the items. Earlier orders from April onward stay in the yearly accounts and off the schedule.`}
+                <details className="mt-6 rounded-lg border border-[#e4d5c3] bg-white">
+                  <summary className="cursor-pointer px-4 py-3 text-xl font-semibold">Past orders</summary>
+                  <div className="px-4 pb-4">
+                  <p className="text-sm leading-6 text-[#5c5146]">
+                    {`The last ${recentHistory.length} delivered orders. Open a box to reuse the whole order or one line. Earlier orders from April onward stay in the yearly accounts and off the schedule.`}
                   </p>
                   <div className="mt-3 space-y-3">
                     {recentHistory.map((order) => (
@@ -2652,6 +2803,13 @@ export default function OpsDesk({
                                     {item.variant}
                                     {item.modifiers ? ` · ${modifierText(item.modifiers)}` : ""}
                                   </p>
+                                  <button
+                                    type="button"
+                                    className="mt-1 text-xs font-semibold text-[#7d3044] underline"
+                                    onClick={() => reuseHistoryLine(item, `${order.id}-${index}`)}
+                                  >
+                                    {catalogItemFor(item) && needsCustomize(catalogItemFor(item) as MenuItem) ? "Choose options and add" : "Add this line"}
+                                  </button>
                                 </div>
                               </li>
                             ))}
@@ -2659,18 +2817,20 @@ export default function OpsDesk({
                           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                             <p className="text-sm font-semibold">Total {gbp(historicalOrderTotal(order))}</p>
                             <button type="button" className={primaryClass} onClick={() => orderAgain(order)}>
-                              Order Again
+                              Add whole order
                             </button>
                           </div>
                         </div>
                       </details>
                     ))}
                   </div>
-                </div>
+                  </div>
+                </details>
 
                 {menuTiers ? (
-                  <div className="mt-6 rounded-lg border border-[#e4d5c3] bg-[#fffaf3] p-4">
-                    <h2 className="text-xl font-semibold">Menu generator</h2>
+                  <details className="mt-6 rounded-lg border border-[#e4d5c3] bg-[#fffaf3]">
+                    <summary className="cursor-pointer px-4 py-3 text-xl font-semibold">Menu generator</summary>
+                    <div className="px-4 pb-4">
                     <p className="mt-1 text-sm font-semibold leading-6 text-[#7d3044]">{menuTiers.pastLabel}</p>
                     <p className="mt-1 text-sm leading-6 text-[#5c5146]">
                       {`${menuTiers.pastOrderCount} delivered orders from April onward set the per-person benchmark. The lines start from Sarah's ${menuTiers.suggestionSize}-person Basic, Standard, and Deluxe suggestions, then move toward this client's past orders when those orders consistently add items or order more.`}
@@ -2715,7 +2875,7 @@ export default function OpsDesk({
                           {tier.adjustment ? <p className="mt-2 text-sm leading-6 text-[#7d3044]">{tier.adjustment}</p> : null}
                           <p className="mt-1 text-sm text-[#5c5146]">{`Menu total ${gbp(linesFor(tier).reduce((sum, item) => sum + item.quantity * item.unitPrice, 0))}`}</p>
                           <ul className="mt-3 space-y-3">
-                            {linesFor(tier).map((item) => (
+                            {linesFor(tier).map((item, index) => (
                               <li key={`${tier.id}-${item.catalogItemId}-${item.name}`} className="flex gap-3">
                                 <FoodImage
                                   src={item.imageUrl}
@@ -2728,6 +2888,16 @@ export default function OpsDesk({
                                     <span className="ml-2 font-semibold">{gbp(item.quantity * item.unitPrice)}</span>
                                   </p>
                                   <p className="text-sm leading-5 text-[#5c5146]">{item.reason}</p>
+                                  {item.variant || item.modifiers ? (
+                                    <p className="text-sm text-[#5c5146]">
+                                      {[item.variant && item.variant !== "Standard" ? item.variant : "", item.modifiers ? modifierText(item.modifiers) : ""].filter(Boolean).join(" · ")}
+                                    </p>
+                                  ) : null}
+                                  {catalogItemFor(item) && needsCustomize(catalogItemFor(item) as MenuItem) ? (
+                                    <button type="button" className="mt-1 text-xs font-semibold text-[#7d3044] underline" onClick={() => openSuggestedLine(tier, index)}>
+                                      Change options
+                                    </button>
+                                  ) : null}
                                 </div>
                               </li>
                             ))}
@@ -2778,9 +2948,10 @@ export default function OpsDesk({
                       </div>
                     ) : null}
                     <p className="mt-3 text-xs text-[#5c5146]">
-                      Adding a menu replaces the basket. Save as keeps the menu in this browser. Checkout stays Invoice Later and is not sent to Wix.
+                      Adding a menu adds those lines to the current order. Change options on a line before you add the menu. Save as keeps the menu in this browser. Checkout stays Invoice Later and is not sent to Wix.
                     </p>
-                  </div>
+                    </div>
+                  </details>
                 ) : null}
                 </>
                 ) : (
@@ -2962,13 +3133,20 @@ export default function OpsDesk({
                                 <Plus aria-hidden="true" size={14} />
                               </button>
                             </div>
-                            <button
-                              type="button"
-                              className="text-xs font-semibold text-[#7d3044] underline"
-                              onClick={() => setLines((current) => current.filter((entry) => entry.key !== line.key))}
-                            >
-                              Remove
-                            </button>
+                            <div className="flex gap-3">
+                              {catalogItemFor(line) && needsCustomize(catalogItemFor(line) as MenuItem) ? (
+                                <button type="button" className="text-xs font-semibold text-[#7d3044] underline" onClick={() => openBasketLine(line)}>
+                                  Change options
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                className="text-xs font-semibold text-[#7d3044] underline"
+                                onClick={() => setLines((current) => current.filter((entry) => entry.key !== line.key))}
+                              >
+                                Remove
+                              </button>
+                            </div>
                           </div>
                         </li>
                       ))}
@@ -3180,17 +3358,11 @@ export default function OpsDesk({
                     </p>
                   ) : null}
 
-                  <button type="submit" className={`${primaryClass} w-full`} disabled={quota.remaining <= 0}>
+                  <button type="submit" className={`${primaryClass} w-full`}>
                     Submit Corporate Order (Invoice Later)
                   </button>
-                  <button type="button" className={`${secondaryClass} w-full`} disabled>
-                    Push this order to Wix
-                  </button>
                   <p className="text-xs text-[#5c5146]">
-                    Live Wix writes are off. This button stays locked. Saving here does not change the live Wix site.
-                  </p>
-                  <p className="text-xs text-[#5c5146]">
-                    {quota.remaining} of {quota.limit} mock dispatches left in this rolling hour.
+                    This saves the order on Sarah&apos;s desk as invoice later. It is not sent to Wix. Sarah confirms it before Commit to Wix, and that step stays locked in this test.
                   </p>
                 </form>
               </aside>
@@ -3202,7 +3374,7 @@ export default function OpsDesk({
                   type="button"
                   className="absolute inset-0 cursor-default"
                   aria-label="Close item"
-                  onClick={() => setModalItem(null)}
+                  onClick={closeModal}
                 />
                 <div
                   role="dialog"
@@ -3227,7 +3399,7 @@ export default function OpsDesk({
                         <DietaryBadges tags={modalItem.dietaryTags} />
                       </div>
                     </div>
-                    <button type="button" className={secondaryClass} aria-label="Close" onClick={() => setModalItem(null)}>
+                    <button type="button" className={secondaryClass} aria-label="Close" onClick={closeModal}>
                       <X aria-hidden="true" size={16} />
                     </button>
                   </div>
@@ -3354,7 +3526,7 @@ export default function OpsDesk({
                       </button>
                     </div>
                     <button type="button" className={primaryClass} onClick={addModalItem}>
-                      Add to Order: {gbp(modalLineTotal)}
+                      {lineEditKey ? "Update line" : menuEdit ? "Save options" : "Add to Order"}: {gbp(modalLineTotal)}
                     </button>
                   </div>
                 </div>
@@ -3523,6 +3695,76 @@ export default function OpsDesk({
           </section>
         ) : null}
 
+
+        {staff && tab === "corporate-orders" ? (
+          <section className="mt-6" aria-label="Corporate orders">
+            <h2 className="text-xl font-semibold">Corporate orders</h2>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
+              Orders submitted from the Corporate Order Portal wait here. Confirm an order before Commit to Wix. Commit stays guarded in this test and does not change the live Wix site.
+            </p>
+            {reviewNote ? (
+              <p role="status" className="mt-3 rounded-md border border-[#b7d7c4] bg-[#f1faf4] px-3 py-2 text-sm text-[#1f6b45]">
+                {reviewNote}
+              </p>
+            ) : null}
+            {corporateSubmissions.length === 0 ? (
+              <p className="mt-4 text-sm text-[#5c5146]">No corporate orders have been submitted yet.</p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {corporateSubmissions.map((entry) => {
+                  const total = entry.order.lineItems.reduce((sum, line) => sum + line.quantity * (line.unitPrice > 0 ? line.unitPrice : 0), 0);
+                  return (
+                    <article key={entry.order.id} className="rounded-lg border border-[#e4d5c3] bg-white p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <h3 className="text-lg font-semibold">{entry.order.companyName || entry.order.contactName}</h3>
+                          <p className="text-sm text-[#5c5146]">
+                            {`${entry.order.id} · ${formatDate(entry.order.deliveryDate)} · ${entry.order.deliveryWindow}`}
+                          </p>
+                          <p className="text-sm text-[#5c5146]">
+                            {`${entry.order.contactName}${entry.order.poReference ? ` · ${entry.order.poReference}` : ""}`}
+                          </p>
+                        </div>
+                        <p className="text-sm font-semibold">{gbp(total)}</p>
+                      </div>
+                      <ul className="mt-3 space-y-1 text-sm">
+                        {entry.order.lineItems.map((line, index) => (
+                          <li key={`${entry.order.id}-${index}`}>
+                            {`${line.quantity}× ${line.name}`}
+                            {line.variant && line.variant !== "Standard" ? `, ${line.variant}` : ""}
+                            {line.modifiers ? `, ${modifierText(line.modifiers)}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {entry.review === "submitted" ? (
+                          <button type="button" className={primaryClass} onClick={() => confirmCorporateOrder(entry.order.id)}>
+                            Confirm order
+                          </button>
+                        ) : (
+                          <p className="text-sm font-semibold text-[#1f6b45]">Confirmed</p>
+                        )}
+                        <button
+                          type="button"
+                          className={secondaryClass}
+                          disabled={entry.review !== "confirmed"}
+                          onClick={() => commitCorporateOrder(entry.order.id)}
+                        >
+                          Commit to Wix
+                        </button>
+                      </div>
+                      <p className="mt-2 text-xs leading-5 text-[#5c5146]">
+                        {entry.review !== "confirmed"
+                          ? "Confirm the order before Commit to Wix."
+                          : entry.wixHoldNote || "Live Wix writes are off. Commit records a hold and does not change the live site."}
+                      </p>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        ) : null}
 
         {staff && tab === "home" ? (
           <>
