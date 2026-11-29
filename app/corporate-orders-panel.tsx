@@ -5,8 +5,8 @@ import type { CorporateAccount, HistoricalCorporateOrder } from "@/lib/corporate
 import type { CorporateSubmission } from "@/lib/corporate-submissions";
 import { SESSION_TODAY } from "@/lib/corporate-accounts";
 import { companyKey } from "@/lib/client-places";
-import { buildCorporateDeskOrders, type DeskCorporateOrder } from "@/lib/corporate-order-desk";
-import { issueOrderMark, useOrderMarks } from "@/lib/corporate-order-marks";
+import { buildCorporateDeskOrders, wixCommitLabel, wixCommitState, type DeskCorporateOrder } from "@/lib/corporate-order-desk";
+import { issueOrderMark, setOrderPayment, useOrderMarks } from "@/lib/corporate-order-marks";
 import type { MenuItem, UnifiedOrder } from "@/lib/mock-data";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -58,15 +58,28 @@ function matchesFilter(row: DeskCorporateOrder, filter: OrderFilter): boolean {
   if (filter === "unpaid") return row.payment !== "PAID";
   if (filter === "overdue") return row.overdue;
   if (filter === "reissued") return row.invoice === "reissued";
-  if (filter === "uncommitted") return wixBadge(row.wixNote) === "Not committed to Wix";
+  if (filter === "uncommitted") return wixCommitState(row.wixNote) === "uncommitted";
   return true;
 }
 
-function wixBadge(note: string): string {
-  const lower = note.toLowerCase();
-  if (lower.includes("not committed") || lower.includes("waiting to accept")) return "Not committed to Wix";
-  if (lower.includes("saved snapshot") || lower.includes("was not changed")) return "On saved snapshot";
-  return "Wix commit held";
+function companyRank(row: DeskCorporateOrder): number {
+  if (row.pending) return 0;
+  if (wixCommitState(row.wixNote) === "uncommitted") return 1;
+  if (row.overdue) return 2;
+  return 3;
+}
+
+function commitLabel(row: DeskCorporateOrder): string {
+  if (!row.confirmed) return "Confirm before commit";
+  if (wixCommitState(row.wixNote) === "held") return "Committed in test mode";
+  return "Commit to Wix";
+}
+
+function commitHint(row: DeskCorporateOrder): string {
+  if (!row.confirmed) return "Confirm the order before Commit to Wix. Nothing is sent to Wix.";
+  if (wixCommitState(row.wixNote) === "held") return "Already committed in test mode. Live Wix was not changed.";
+  if (!row.canCommit) return "This order stays on the desk. Nothing is sent to Wix.";
+  return "Test mode only. Nothing is sent to Wix.";
 }
 
 function Badge({ tone, children }: { tone: "good" | "wait" | "alert" | "plain"; children: string }) {
@@ -81,22 +94,107 @@ function Badge({ tone, children }: { tone: "good" | "wait" | "alert" | "plain"; 
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold tracking-wide ${toneClass}`}>{children}</span>;
 }
 
+function InvoicePreview({ row, onClose }: { row: DeskCorporateOrder; onClose: () => void }) {
+  const invoiceLabel = row.invoice === "reissued" ? "Reissued" : row.invoice === "issued" ? "Issued" : "Not issued yet";
+  const paymentLabel = row.overdue ? "Overdue" : row.payment === "PAID" ? "Paid" : "Unpaid";
+  const lineSum = row.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+  return (
+    <section className="mt-4 rounded-lg border border-[#e4d5c3] bg-white p-4" aria-label="Invoice preview">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-semibold">Invoice preview</h3>
+          <p className="text-sm text-[#5c5146]">{row.companyName}</p>
+        </div>
+        <button type="button" className={secondaryClass} onClick={onClose}>
+          Close invoice
+        </button>
+      </div>
+      <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="font-semibold">Invoice</dt>
+          <dd>{row.invoiceId || "Not issued yet"}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Issue state</dt>
+          <dd>{row.reissueCount > 0 ? `${invoiceLabel}. Reissue ${row.reissueCount}.` : invoiceLabel}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">PO reference</dt>
+          <dd>{row.poReference || "No PO reference"}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Payment</dt>
+          <dd>{paymentLabel}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Due date</dt>
+          <dd>
+            {row.invoice === "not-issued"
+              ? "No due date until the invoice is issued."
+              : row.dueDate
+                ? `${shortDate(row.dueDate)}${row.overdue ? `. Overdue against ${shortDate(SESSION_TODAY)}.` : ""}`
+                : "No due date was recorded."}
+          </dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Order</dt>
+          <dd>{`${row.id} · ${shortDate(row.deliveryDate)}`}</dd>
+        </div>
+      </dl>
+      <table className="mt-4 w-full text-left text-sm">
+        <thead className="border-b border-[#eadfce] text-xs tracking-wide text-[#5c5146] uppercase">
+          <tr>
+            <th className="py-2 pr-3 font-semibold">Item</th>
+            <th className="py-2 pr-3 font-semibold">Qty</th>
+            <th className="py-2 pr-3 font-semibold">Price</th>
+            <th className="py-2 font-semibold">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {row.lines.map((line, index) => (
+            <tr key={`${row.id}-inv-${index}`} className="border-b border-[#f0e6d8]">
+              <td className="py-2 pr-3">{line.detail ? `${line.name}, ${line.detail}` : line.name}</td>
+              <td className="py-2 pr-3 tabular-nums">{line.quantity}</td>
+              <td className="py-2 pr-3 tabular-nums">{gbp(line.unitPrice)}</td>
+              <td className="py-2 tabular-nums">{gbp(line.quantity * line.unitPrice)}</td>
+            </tr>
+          ))}
+          {row.lines.length === 0 ? (
+            <tr>
+              <td className="py-2 text-[#5c5146]" colSpan={4}>No lines on this order.</td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+      <p className="mt-3 text-sm font-semibold">{`Total ${gbp(row.total)}`}</p>
+      {Math.abs(lineSum - row.total) > 0.02 ? (
+        <p className="mt-1 text-sm text-[#5c5146]">{`Line amounts add up to ${gbp(lineSum)}. The order total above is the amount on the desk.`}</p>
+      ) : null}
+      <p className="mt-2 text-sm text-[#5c5146]">{row.invoiceNote}</p>
+    </section>
+  );
+}
+
 function OrderCard({
   row,
   onAccept,
   onCommit,
   onIssue,
+  onView,
+  onPayment,
 }: {
   row: DeskCorporateOrder;
   onAccept: (id: string) => void;
   onCommit: (id: string) => void;
   onIssue: (row: DeskCorporateOrder) => void;
+  onView: (row: DeskCorporateOrder) => void;
+  onPayment: (row: DeskCorporateOrder) => void;
 }) {
   const visible = row.lines.slice(0, 6);
   const hidden = row.lines.length - visible.length;
   const invoiceLabel = row.invoice === "reissued" ? "Reissued" : row.invoice === "issued" ? "Issued" : "Not issued yet";
   const paymentLabel = row.overdue ? "Overdue" : row.payment === "PAID" ? "Paid" : "Unpaid";
-  const wixLabel = wixBadge(row.wixNote);
+  const wixLabel = wixCommitLabel(row.wixNote);
   const orderDate = shortDate(row.sortDate);
   const delivery = shortDate(row.deliveryDate);
   return (
@@ -141,6 +239,12 @@ function OrderCard({
         </ul>
       ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" className={secondaryClass} onClick={() => onView(row)}>
+          View invoice
+        </button>
+        <button type="button" className={secondaryClass} onClick={() => onPayment(row)}>
+          {row.payment === "PAID" ? "Mark as unpaid" : "Mark as paid"}
+        </button>
         {row.pending ? (
           <button type="button" className={primaryClass} onClick={() => onAccept(row.id)}>
             Confirm order
@@ -149,8 +253,17 @@ function OrderCard({
         <button type="button" className={secondaryClass} onClick={() => onIssue(row)}>
           {row.invoice === "not-issued" ? "Issue invoice" : "Reissue invoice"}
         </button>
-        <button type="button" className={secondaryClass} disabled={!row.canCommit} onClick={() => onCommit(row.id)}>
-          Commit to Wix
+        <button
+          type="button"
+          className={secondaryClass}
+          disabled={!row.canCommit}
+          title={commitHint(row)}
+          onClick={() => {
+            if (!row.canCommit) return;
+            onCommit(row.id);
+          }}
+        >
+          {commitLabel(row)}
         </button>
       </div>
     </article>
@@ -180,6 +293,7 @@ export default function CorporateOrdersPanel({
   const [actionNote, setActionNote] = useState("");
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [company, setCompany] = useState("all");
+  const [previewId, setPreviewId] = useState("");
   const rows = useMemo(
     () => buildCorporateDeskOrders({ historical, orders, submissions, accounts, catalog, marks, today: SESSION_TODAY }),
     [historical, orders, submissions, accounts, catalog, marks],
@@ -193,7 +307,21 @@ export default function CorporateOrdersPanel({
     return [...names.entries()].sort((a, b) => a[1].localeCompare(b[1], "en-GB"));
   }, [rows]);
   const companyRows = rows.filter((row) => company === "all" || companyKey(row.companyName) === company);
-  const visible = companyRows.filter((row) => matchesFilter(row, filter));
+  const matched = companyRows.filter((row) => matchesFilter(row, filter));
+  const visible = company === "all"
+    ? matched
+    : [...matched].sort((a, b) => {
+        const rank = companyRank(a) - companyRank(b);
+        if (rank !== 0) return rank;
+        return b.sortDate.localeCompare(a.sortDate) || b.deliveryDate.localeCompare(a.deliveryDate) || b.id.localeCompare(a.id);
+      });
+  const preview = rows.find((row) => row.id === previewId) ?? null;
+
+  function payment(row: DeskCorporateOrder) {
+    const next = row.payment === "PAID" ? "UNPAID" : "PAID";
+    setOrderPayment(row.id, next);
+    setActionNote(next === "PAID" ? `${row.id} is marked paid and leaves the unpaid and overdue lists.` : `${row.id} is marked unpaid.`);
+  }
 
   function issue(row: DeskCorporateOrder) {
     issueOrderMark(row.id, row.invoice, row.reissueCount, row.invoiceId, addDays(SESSION_TODAY, 30));
@@ -208,7 +336,7 @@ export default function CorporateOrdersPanel({
     <section className="mt-6" aria-label="Corporate orders">
       <h2 className="text-xl font-semibold">Corporate orders</h2>
       <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-        Saved history, snapshot bookings, seed invoices, and portal submissions are listed newest first. Choose a status or a company and the matching orders appear underneath. Confirm a waiting order before Commit to Wix. Commit stays in test mode and does not change the live Wix site. Unpaid invoices become overdue the day after the due date. The desk date for that check is {shortDate(SESSION_TODAY)}.
+        Saved history, snapshot bookings, seed invoices, and portal submissions are listed newest first. Choose a status or a company and the matching orders appear underneath. With one company selected, unaccepted orders come first, then orders not pushed to Wix, then overdue orders, and the rest stay newest first. View invoice shows the lines, totals, PO reference, due date, issue state, and payment. Mark as paid and Mark as unpaid are saved in this browser. Commit to Wix stays grey until the order is confirmed, and it stays grey after a test-mode commit. Nothing is sent to the live Wix site. Unpaid invoices become overdue the day after the due date. The desk date for that check is {shortDate(SESSION_TODAY)}.
       </p>
       {reviewNote ? (
         <p role="status" className="mt-3 rounded-md border border-[#b7d7c4] bg-[#f1faf4] px-3 py-2 text-sm text-[#1f6b45]">
@@ -254,11 +382,26 @@ export default function CorporateOrdersPanel({
         </label>
       </div>
       <div className="mt-4 space-y-3">
-        <p className="text-sm font-semibold text-[#5c5146]">{`${visible.length} shown, newest first.`}</p>
+        <p className="text-sm font-semibold text-[#5c5146]">
+          {company === "all"
+            ? `${visible.length} shown, newest first.`
+            : `${visible.length} shown. Unaccepted first, then not pushed to Wix, then overdue, then newest first.`}
+        </p>
+        {preview ? <InvoicePreview row={preview} onClose={() => setPreviewId("")} /> : null}
         {visible.length === 0 ? (
           <p className="text-sm text-[#5c5146]">No corporate orders match this filter.</p>
         ) : (
-          visible.map((row) => <OrderCard key={row.id} row={row} onAccept={onAccept} onCommit={onCommit} onIssue={issue} />)
+          visible.map((row) => (
+            <OrderCard
+              key={row.id}
+              row={row}
+              onAccept={onAccept}
+              onCommit={onCommit}
+              onIssue={issue}
+              onView={(item) => setPreviewId(item.id)}
+              onPayment={payment}
+            />
+          ))
         )}
       </div>
     </section>

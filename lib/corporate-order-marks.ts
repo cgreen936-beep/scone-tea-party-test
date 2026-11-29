@@ -111,6 +111,14 @@ export function saveOrderMark(id: string, patch: OrderMark) {
   write({ ...current, [key]: { ...current[key], ...patch } });
 }
 
+export function orderMarkFor(id: string): OrderMark | undefined {
+  return readStored()[id.trim()];
+}
+
+export function setOrderPayment(id: string, payment: "PAID" | "UNPAID") {
+  saveOrderMark(id, { payment });
+}
+
 export function issueOrderMark(id: string, currentInvoice: "not-issued" | "issued" | "reissued", currentCount: number, currentId: string, dueDate: string) {
   const reissue = currentInvoice === "issued" || currentInvoice === "reissued";
   const count = reissue ? currentCount + 1 : 0;

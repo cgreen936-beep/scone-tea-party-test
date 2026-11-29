@@ -8,8 +8,23 @@ import type { OrderMark } from "@/lib/corporate-order-marks";
 export interface DeskOrderLine {
   name: string;
   quantity: number;
+  unitPrice: number;
   variant?: string;
   detail?: string;
+}
+
+export function wixCommitState(note: string): "uncommitted" | "snapshot" | "held" {
+  const lower = note.toLowerCase();
+  if (lower.includes("not committed") || lower.includes("waiting to accept")) return "uncommitted";
+  if (lower.includes("saved snapshot") || lower.includes("was not changed")) return "snapshot";
+  return "held";
+}
+
+export function wixCommitLabel(note: string): string {
+  const state = wixCommitState(note);
+  if (state === "uncommitted") return "Not committed to Wix";
+  if (state === "snapshot") return "On saved snapshot";
+  return "Wix commit held";
 }
 
 export interface DeskCorporateOrder {
@@ -107,9 +122,23 @@ function invoiceFromSeed(invoice: CorporateInvoice | undefined, mark: OrderMark 
   return { payment, invoice: invoiceKind, invoiceId, reissueCount, invoiceNote, dueDate };
 }
 
-function finishRow(row: Omit<DeskCorporateOrder, "overdue">, today: string): DeskCorporateOrder {
+function finishRow(row: Omit<DeskCorporateOrder, "overdue" | "canCommit">, today: string): DeskCorporateOrder {
   const overdue = row.payment === "UNPAID" && /^\d{4}-\d{2}-\d{2}$/.test(row.dueDate) && row.dueDate < today;
-  return { ...row, overdue };
+  const canCommit = row.confirmed && !row.canceled && row.origin !== "invoice" && wixCommitState(row.wixNote) !== "held";
+  return { ...row, overdue, canCommit };
+}
+
+function deskLine(
+  catalog: MenuItem[],
+  line: { catalogItemId: string; name: string; variant?: string; quantity: number; unitPrice: number; modifiers?: Record<string, string> },
+): DeskOrderLine {
+  return {
+    name: line.name,
+    quantity: line.quantity,
+    variant: line.variant,
+    detail: lineDetail(line.variant, line.modifiers),
+    unitPrice: money(sellUnitPrice(catalog, line)),
+  };
 }
 
 function lineDetail(variant?: string, modifiers?: Record<string, string>): string {
@@ -145,19 +174,13 @@ export function buildCorporateDeskOrders(input: {
       sortDate: /^\d{4}-\d{2}-\d{2}/.test(entry.submittedAt) ? entry.submittedAt.slice(0, 10) : order.deliveryDate,
       deliveryDate: order.deliveryDate,
       deliveryWindow: order.deliveryWindow,
-      lines: order.lineItems.map((line) => ({
-        name: line.name,
-        quantity: line.quantity,
-        variant: line.variant,
-        detail: lineDetail(line.variant, line.modifiers),
-      })),
+      lines: order.lineItems.map((line) => deskLine(input.catalog, line)),
       total,
       pending: entry.review === "submitted",
       confirmed: entry.review === "confirmed",
       canceled: false,
       ...seeded,
       wixNote: mark?.wixNote || entry.wixHoldNote || (entry.review === "confirmed" ? "Confirmed. Not committed to Wix." : "Waiting to accept. Not committed to Wix."),
-      canCommit: entry.review === "confirmed",
     }, input.today));
   }
 
@@ -175,19 +198,13 @@ export function buildCorporateDeskOrders(input: {
       sortDate: order.bookedDate || order.deliveryDate,
       deliveryDate: order.deliveryDate,
       deliveryWindow: "Saved history",
-      lines: order.lineItems.map((line) => ({
-        name: line.name,
-        quantity: line.quantity,
-        variant: line.variant,
-        detail: lineDetail(line.variant, line.modifiers),
-      })),
+      lines: order.lineItems.map((line) => deskLine(input.catalog, line)),
       total: money(historicalOrderTotal(order)),
       pending: false,
       confirmed: true,
       canceled: false,
       ...seeded,
       wixNote: mark?.wixNote || "Confirmed from saved history. Not committed to Wix.",
-      canCommit: true,
     }, input.today));
   }
 
@@ -209,12 +226,7 @@ export function buildCorporateDeskOrders(input: {
       sortDate: order.deliveryDate,
       deliveryDate: order.deliveryDate,
       deliveryWindow: order.deliveryWindow,
-      lines: order.lineItems.map((line) => ({
-        name: line.name,
-        quantity: line.quantity,
-        variant: line.variant,
-        detail: lineDetail(line.variant, line.modifiers),
-      })),
+      lines: order.lineItems.map((line) => deskLine(input.catalog, line)),
       total: pricedTotal(input.catalog, order.lineItems),
       pending: false,
       confirmed: order.orderStatus !== "CANCELED",
@@ -222,7 +234,6 @@ export function buildCorporateDeskOrders(input: {
       ...seeded,
       payment: paid,
       wixNote: mark?.wixNote || "On the saved Wix snapshot. Live Wix was not changed.",
-      canCommit: order.orderStatus !== "CANCELED",
     }, input.today));
   }
 
@@ -240,14 +251,13 @@ export function buildCorporateDeskOrders(input: {
       sortDate: invoice.issueDate,
       deliveryDate: invoice.issueDate,
       deliveryWindow: "Seed invoice",
-      lines: invoice.lines.map((line) => ({ name: line.description, quantity: line.quantity, detail: "" })),
+      lines: invoice.lines.map((line) => ({ name: line.description, quantity: line.quantity, unitPrice: money(line.price), detail: "" })),
       total: money(invoice.amount),
       pending: false,
       confirmed: true,
       canceled: false,
       ...seeded,
       wixNote: mark?.wixNote || "Seed invoice. Not committed to Wix.",
-      canCommit: false,
     }, input.today));
   }
 

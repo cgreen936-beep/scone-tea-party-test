@@ -97,7 +97,9 @@ import {
 import { mergeBookedOrders, WIX_SCHEDULE_FROM, WIX_SCHEDULE_UNTIL } from "@/lib/wix-orders";
 import { mergePulledWixOrders, pushCorporateOrderToWix, type ReadonlyPullResult } from "@/lib/wix-guard";
 import { confirmCorporateSubmission, noteCorporateWixHold, saveCorporateSubmission, useCorporateSubmissions } from "@/lib/corporate-submissions";
-import { saveOrderMark } from "@/lib/corporate-order-marks";
+import { orderMarkFor, saveOrderMark } from "@/lib/corporate-order-marks";
+import { wixCommitState } from "@/lib/corporate-order-desk";
+import { markSupplierOrderArrived, recordSupplierOrders, useSupplierOrders, type SupplierOrderLine } from "@/lib/supplier-orders";
 import CorporateOrdersPanel from "./corporate-orders-panel";
 import IngredientsPanel from "./ingredients-panel";
 import { normalizeLocalOrder } from "@/lib/wix-order-fields";
@@ -882,6 +884,7 @@ export default function OpsDesk({
   const [receiptNote, setReceiptNote] = useState("");
   const receiptCameraRef = useRef<HTMLInputElement>(null);
   const desk = useDeskEdits();
+  const supplierOrders = useSupplierOrders();
   const [settleNote, setSettleNote] = useState("");
   const seededCatalogue = useMemo(
     () => mergeMorrisonsCatalogue(seedCatalogue(packPriceFor), importedMorrisons),
@@ -2367,15 +2370,65 @@ export default function OpsDesk({
 
   function commitCorporateOrder(id: string) {
     const entry = corporateSubmissions.find((row) => row.order.id === id);
-    if (entry && entry.review !== "confirmed") return;
+    if (entry && entry.review !== "confirmed") {
+      setReviewNote(`Confirm ${id} before Commit to Wix. Nothing was sent to Wix.`);
+      return;
+    }
     const booked = orders.find((order) => order.id === id);
     const historical = historicalOrders.find((order) => order.id === id);
     const order = entry?.order ?? booked ?? (historical ? historicalAsOrder(historical) : null);
-    if (!order) return;
+    if (!order) {
+      setReviewNote(`Order ${id} stays on the desk. Nothing was sent to Wix.`);
+      return;
+    }
+    const note = entry?.wixHoldNote || orderMarkFor(id)?.wixNote || "";
+    if (wixCommitState(note) === "held") {
+      setReviewNote(`Order ${id} is already committed in test mode. Nothing was sent to Wix.`);
+      return;
+    }
     const pushed = pushCorporateOrderToWix(order);
     if (entry) noteCorporateWixHold(id, pushed.reason);
     else saveOrderMark(id, { wixNote: pushed.reason });
     setReviewNote(`${pushed.reason} Order ${id} was not sent to Wix.`);
+  }
+
+  function rememberSupplierOrder(items: ShoppingListItem[]): string {
+    const groups = new Map<string, SupplierOrderLine[]>();
+    for (const item of items) {
+      if (!(item.netToBuy > 0)) continue;
+      const match = catalogue.find((entry) => `${entry.name}|${entry.packLabel}` === item.stockKey);
+      const packSize = match && match.packSize > 0 ? match.packSize : 0;
+      const quantity = item.trolleyPacks > 0 && packSize > 0
+        ? Math.round(item.trolleyPacks * packSize * 1000) / 1000
+        : item.netToBuy;
+      const supplier = item.supplier || "Other supplier";
+      const lines = groups.get(supplier) ?? [];
+      lines.push({
+        stockKey: item.stockKey,
+        name: item.name,
+        unit: item.requiredUnit,
+        quantity,
+        packs: item.trolleyPacks,
+      });
+      groups.set(supplier, lines);
+    }
+    return recordSupplierOrders([...groups.entries()].map(([supplier, lines]) => ({ supplier, lines })));
+  }
+
+  function confirmSupplierArrived(id: string) {
+    const arrived = markSupplierOrderArrived(id);
+    if (!arrived) {
+      setOrderNote("That supplier order is already marked arrived. Stock was not added again.");
+      return;
+    }
+    setStockOnHand((current) => {
+      const next = { ...current };
+      for (const line of arrived.lines) {
+        next[line.stockKey] = Math.round(((next[line.stockKey] ?? 0) + line.quantity) * 1000) / 1000;
+      }
+      return next;
+    });
+    setOrderNote(`Confirmed arrived from ${arrived.supplier}. Stock counts increased. This order will not add stock again.`);
   }
 
   function printSection(target: PrintTarget) {
@@ -2430,8 +2483,9 @@ export default function OpsDesk({
     } catch {
       /* The clipboard copy still lets the Morrisons helper load the list. */
     }
+    const saved = rememberSupplierOrder(restockList.filter((item) => /morrison/i.test(item.supplier)));
     setOrderNote(
-      "Morrisons should be open in a new tab. Sign in there if Chrome asks, then click Load from Clipboard in the helper. If no tab appeared, allow pop-ups and click again.",
+      `Morrisons should be open in a new tab. Sign in there if Chrome asks, then click Load from Clipboard in the helper. If no tab appeared, allow pop-ups and click again. ${saved}`,
     );
   }
 
@@ -2514,10 +2568,11 @@ export default function OpsDesk({
     void navigator.clipboard.writeText(text).catch(() => {
       setCopyError("Clipboard was blocked. The links are still listed on each row.");
     });
+    const saved = rememberSupplierOrder(restockList);
     setOrderNote(
       blocked > 0
-        ? `${blocked} tabs were blocked. Allow pop-ups for this site, or use the copied list and open each row link.`
-        : "Opened the supplier links that the browser allowed. The full link list is on the clipboard.",
+        ? `${blocked} tabs were blocked. Allow pop-ups for this site, or use the copied list and open each row link. ${saved}`
+        : `Opened the supplier links that the browser allowed. The full link list is on the clipboard. ${saved}`,
     );
   }
 
@@ -4770,6 +4825,14 @@ export default function OpsDesk({
                   <button type="button" className={secondaryClass} onClick={openSupplierLinks} disabled={restockList.length === 0}>
                     Open supplier links
                   </button>
+                  <button
+                    type="button"
+                    className={secondaryClass}
+                    onClick={() => setOrderNote(rememberSupplierOrder(restockList))}
+                    disabled={restockList.length === 0}
+                  >
+                    Save supplier order
+                  </button>
                   <MorrisonsWizard />
                   <button
                     type="button"
@@ -4910,6 +4973,50 @@ export default function OpsDesk({
                     </tbody>
                   </table>
                 </div>
+                <section className="mt-6" aria-label="Past supplier orders">
+                  <h3 className="text-lg font-semibold">Past supplier orders</h3>
+                  <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
+                    Orders saved from this shopping list stay here. Confirmed arrived adds the bought amount to each ingredient stock count and then locks that order so it cannot add stock again.
+                  </p>
+                  {supplierOrders.length === 0 ? (
+                    <p className="mt-3 text-sm text-[#5c5146]">No supplier orders saved yet. Save supplier order, Order from Morrisons, or Open supplier links to keep one here.</p>
+                  ) : (
+                    <div className="mt-3 space-y-3">
+                      {supplierOrders.map((order) => {
+                        const arrived = Boolean(order.arrivedAt);
+                        return (
+                          <article key={order.id} className="rounded-lg border border-[#e4d5c3] bg-white p-4">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div>
+                                <h4 className="font-semibold">{order.supplier}</h4>
+                                <p className="text-sm text-[#5c5146]">
+                                  {arrived
+                                    ? `Arrived ${formatDate(order.arrivedAt.slice(0, 10))}. Saved ${formatDate(order.savedAt.slice(0, 10))}.`
+                                    : `Waiting. Saved ${formatDate(order.savedAt.slice(0, 10))}.`}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                className={secondaryClass}
+                                disabled={arrived}
+                                onClick={() => confirmSupplierArrived(order.id)}
+                              >
+                                {arrived ? "Arrived" : "Confirmed arrived"}
+                              </button>
+                            </div>
+                            <ul className="mt-3 space-y-1 text-sm">
+                              {order.lines.map((line) => (
+                                <li key={`${order.id}-${line.stockKey}`}>
+                                  {`${line.name}: ${line.packs} packs, adds ${formatNumber(line.quantity)} ${unitWord(line.quantity, line.unit)} to stock`}
+                                </li>
+                              ))}
+                            </ul>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
                 <ol className="mt-4 list-decimal space-y-1 pl-5 text-sm leading-6 text-[#3d342b]">
                   <li>Click Order from Morrisons. Packs still to buy are copied, and groceries.morrisons.com opens in a new tab. Chrome uses its own saved sign-in.</li>
                   <li>In the helper, click Load from Clipboard. A saved product link opens directly. A line without one searches for the item name.</li>
