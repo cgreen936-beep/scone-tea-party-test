@@ -3852,6 +3852,7 @@ export default function OpsDesk({
             submissions={corporateSubmissions}
             accounts={accounts}
             catalog={catalog}
+            logo={brandLogo}
             reviewNote={reviewNote}
             onAccept={confirmCorporateOrder}
             onCommit={commitCorporateOrder}

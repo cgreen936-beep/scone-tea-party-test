@@ -7,7 +7,10 @@ import { SESSION_TODAY } from "@/lib/corporate-accounts";
 import { companyKey } from "@/lib/client-places";
 import { buildCorporateDeskOrders, wixCommitLabel, wixCommitState, type DeskCorporateOrder } from "@/lib/corporate-order-desk";
 import { issueOrderMark, setOrderPayment, useOrderMarks } from "@/lib/corporate-order-marks";
+import { deskOrderToInvoice } from "@/lib/invoice-view";
+import { downloadDocumentPdf } from "@/lib/invoice-pdf";
 import type { MenuItem, UnifiedOrder } from "@/lib/mock-data";
+import { InvoiceDocument } from "@/app/invoice-document";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -94,84 +97,18 @@ function Badge({ tone, children }: { tone: "good" | "wait" | "alert" | "plain"; 
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold tracking-wide ${toneClass}`}>{children}</span>;
 }
 
-function InvoicePreview({ row, onClose }: { row: DeskCorporateOrder; onClose: () => void }) {
-  const invoiceLabel = row.invoice === "reissued" ? "Reissued" : row.invoice === "issued" ? "Issued" : "Not issued yet";
-  const paymentLabel = row.overdue ? "Overdue" : row.payment === "PAID" ? "Paid" : "Unpaid";
-  const lineSum = row.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+function InvoicePreview({ row, logo, onClose }: { row: DeskCorporateOrder; logo?: string; onClose: () => void }) {
+  const model = deskOrderToInvoice(row);
   return (
-    <section className="mt-4 rounded-lg border border-[#e4d5c3] bg-white p-4" aria-label="Invoice preview">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-semibold">Invoice preview</h3>
-          <p className="text-sm text-[#5c5146]">{row.companyName}</p>
-        </div>
-        <button type="button" className={secondaryClass} onClick={onClose}>
-          Close invoice
-        </button>
-      </div>
-      <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="font-semibold">Invoice</dt>
-          <dd>{row.invoiceId || "Not issued yet"}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Issue state</dt>
-          <dd>{row.reissueCount > 0 ? `${invoiceLabel}. Reissue ${row.reissueCount}.` : invoiceLabel}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold">PO reference</dt>
-          <dd>{row.poReference || "No PO reference"}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Payment</dt>
-          <dd>{paymentLabel}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Due date</dt>
-          <dd>
-            {row.invoice === "not-issued"
-              ? "No due date until the invoice is issued."
-              : row.dueDate
-                ? `${shortDate(row.dueDate)}${row.overdue ? `. Overdue against ${shortDate(SESSION_TODAY)}.` : ""}`
-                : "No due date was recorded."}
-          </dd>
-        </div>
-        <div>
-          <dt className="font-semibold">Order</dt>
-          <dd>{`${row.id} · ${shortDate(row.deliveryDate)}`}</dd>
-        </div>
-      </dl>
-      <table className="mt-4 w-full text-left text-sm">
-        <thead className="border-b border-[#eadfce] text-xs tracking-wide text-[#5c5146] uppercase">
-          <tr>
-            <th className="py-2 pr-3 font-semibold">Item</th>
-            <th className="py-2 pr-3 font-semibold">Qty</th>
-            <th className="py-2 pr-3 font-semibold">Price</th>
-            <th className="py-2 font-semibold">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {row.lines.map((line, index) => (
-            <tr key={`${row.id}-inv-${index}`} className="border-b border-[#f0e6d8]">
-              <td className="py-2 pr-3">{line.detail ? `${line.name}, ${line.detail}` : line.name}</td>
-              <td className="py-2 pr-3 tabular-nums">{line.quantity}</td>
-              <td className="py-2 pr-3 tabular-nums">{gbp(line.unitPrice)}</td>
-              <td className="py-2 tabular-nums">{gbp(line.quantity * line.unitPrice)}</td>
-            </tr>
-          ))}
-          {row.lines.length === 0 ? (
-            <tr>
-              <td className="py-2 text-[#5c5146]" colSpan={4}>No lines on this order.</td>
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
-      <p className="mt-3 text-sm font-semibold">{`Total ${gbp(row.total)}`}</p>
-      {Math.abs(lineSum - row.total) > 0.02 ? (
-        <p className="mt-1 text-sm text-[#5c5146]">{`Line amounts add up to ${gbp(lineSum)}. The order total above is the amount on the desk.`}</p>
-      ) : null}
-      <p className="mt-2 text-sm text-[#5c5146]">{row.invoiceNote}</p>
-    </section>
+    <div className="mt-4" aria-label="Invoice preview">
+      <InvoiceDocument
+        model={model}
+        logo={logo}
+        anchorId="desk-invoice"
+        onClose={onClose}
+        onDownload={(terms) => downloadDocumentPdf(model, terms)}
+      />
+    </div>
   );
 }
 
@@ -276,6 +213,7 @@ export default function CorporateOrdersPanel({
   submissions,
   accounts,
   catalog,
+  logo,
   reviewNote,
   onAccept,
   onCommit,
@@ -285,6 +223,7 @@ export default function CorporateOrdersPanel({
   submissions: readonly CorporateSubmission[];
   accounts: CorporateAccount[];
   catalog: MenuItem[];
+  logo?: string;
   reviewNote: string;
   onAccept: (id: string) => void;
   onCommit: (id: string) => void;
@@ -336,7 +275,7 @@ export default function CorporateOrdersPanel({
     <section className="mt-6" aria-label="Corporate orders">
       <h2 className="text-xl font-semibold">Corporate orders</h2>
       <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-        Saved history, snapshot bookings, seed invoices, and portal submissions are listed newest first. Choose a status or a company and the matching orders appear underneath. With one company selected, unaccepted orders come first, then orders not pushed to Wix, then overdue orders, and the rest stay newest first. View invoice shows the lines, totals, PO reference, due date, issue state, and payment. Mark as paid and Mark as unpaid are saved in this browser. Commit to Wix stays grey until the order is confirmed, and it stays grey after a test-mode commit. Nothing is sent to the live Wix site. Unpaid invoices become overdue the day after the due date. The desk date for that check is {shortDate(SESSION_TODAY)}.
+        Saved history, snapshot bookings, seed invoices, and portal submissions are listed newest first. Choose a status or a company and the matching orders appear underneath. With one company selected, unaccepted orders come first, then orders not pushed to Wix, then overdue orders, and the rest stay newest first. View invoice opens the same branded invoice used in Backend analytics, filled from this order, with print and close. Mark as paid and Mark as unpaid are saved in this browser. Commit to Wix stays grey until the order is confirmed, and it stays grey after a test-mode commit. Nothing is sent to the live Wix site. Unpaid invoices become overdue the day after the due date. The desk date for that check is {shortDate(SESSION_TODAY)}.
       </p>
       {reviewNote ? (
         <p role="status" className="mt-3 rounded-md border border-[#b7d7c4] bg-[#f1faf4] px-3 py-2 text-sm text-[#1f6b45]">
@@ -387,7 +326,7 @@ export default function CorporateOrdersPanel({
             ? `${visible.length} shown, newest first.`
             : `${visible.length} shown. Unaccepted first, then not pushed to Wix, then overdue, then newest first.`}
         </p>
-        {preview ? <InvoicePreview row={preview} onClose={() => setPreviewId("")} /> : null}
+        {preview ? <InvoicePreview row={preview} logo={logo} onClose={() => setPreviewId("")} /> : null}
         {visible.length === 0 ? (
           <p className="text-sm text-[#5c5146]">No corporate orders match this filter.</p>
         ) : (

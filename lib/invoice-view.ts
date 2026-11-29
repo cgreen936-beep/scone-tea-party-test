@@ -1,4 +1,5 @@
 import type { CorporateInvoice } from "@/lib/corporate-accounts";
+import type { DeskCorporateOrder } from "@/lib/corporate-order-desk";
 import { modifierChoiceLabel, type UnifiedOrder } from "@/lib/mock-data";
 import { addIsoDays } from "@/lib/uk-date";
 
@@ -29,11 +30,38 @@ export interface InvoiceDocumentModel {
   lines: InvoiceLineView[];
   /** Used when the saved invoice has one amount and the items are not priced individually. */
   statedTotal?: number;
+  /** Shown on the branded sheet when the desk knows whether this invoice is paid. */
+  paymentStatus?: string;
+  /** Overrides Amount due. Paid orders pass 0. Omit it to use the invoice total. */
+  amountDue?: number;
 }
 
 export function lineAmount(line: InvoiceLineView): number {
   if (line.quantity == null || line.price == null) return 0;
   return Math.round(line.quantity * line.price * 100) / 100;
+}
+
+export function deskOrderToInvoice(row: DeskCorporateOrder): InvoiceDocumentModel {
+  const lines = row.lines.map((line) => ({
+    description: [line.name, line.detail].filter(Boolean).join(", ") || "Catering",
+    quantity: line.quantity,
+    price: line.unitPrice,
+  }));
+  const billLines = [row.companyName, row.contactName, row.poReference ? `PO ${row.poReference}` : ""].filter(Boolean);
+  const issueDate = /^\d{4}-\d{2}-\d{2}$/.test(row.sortDate) ? row.sortDate : row.deliveryDate;
+  const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(row.dueDate) ? row.dueDate : addIsoDays(issueDate, 14);
+  const paid = row.payment === "PAID";
+  return {
+    id: row.invoiceId || "Not issued yet",
+    companyName: row.companyName,
+    billLines: billLines.length > 0 ? billLines : [row.companyName || "Client"],
+    issueDate,
+    dueDate,
+    lines: lines.length > 0 ? lines : [{ description: "Catering", quantity: 1, price: row.total }],
+    statedTotal: row.total,
+    amountDue: paid ? 0 : row.total,
+    paymentStatus: row.overdue ? "Overdue" : paid ? "Paid" : "Unpaid",
+  };
 }
 
 export function invoiceTotal(lines: InvoiceLineView[], statedTotal?: number): number {

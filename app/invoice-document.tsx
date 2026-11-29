@@ -19,15 +19,18 @@ export function InvoiceDocument({
   logo,
   anchorId = "live-invoice",
   onDownload,
+  onClose,
 }: {
   model: InvoiceDocumentModel;
   logo?: string;
   anchorId?: string;
   onDownload: (terms: InvoiceTerms) => void;
+  onClose?: () => void;
 }) {
   const saved = useInvoiceTemplates();
   const terms = termsFor(model.companyName, saved);
   const total = invoiceTotal(model.lines, model.statedTotal);
+  const amountDue = typeof model.amountDue === "number" && Number.isFinite(model.amountDue) ? model.amountDue : total;
 
   function printInvoice() {
     const sheet = document.querySelector(".invoice-sheet");
@@ -84,6 +87,12 @@ export function InvoiceDocument({
               <dt className="inline font-semibold">Payment due </dt>
               <dd className="inline">{formatDate(model.dueDate)}</dd>
             </div>
+            {model.paymentStatus ? (
+              <div>
+                <dt className="inline font-semibold">Payment </dt>
+                <dd className="inline">{model.paymentStatus}</dd>
+              </div>
+            ) : null}
           </dl>
         </div>
         <div className="mt-6 overflow-x-auto">
@@ -125,7 +134,7 @@ export function InvoiceDocument({
             </div>
             <div className="flex justify-between py-2 font-semibold">
               <dt>Amount due</dt>
-              <dd>{gbp(total)}</dd>
+              <dd>{gbp(amountDue)}</dd>
             </div>
           </dl>
         </div>
@@ -142,6 +151,11 @@ export function InvoiceDocument({
         <button type="button" className="rounded-md border border-[#c4a574] bg-white px-4 py-2 text-sm font-semibold" onClick={() => onDownload(terms)}>
           Download PDF
         </button>
+        {onClose ? (
+          <button type="button" className="rounded-md border border-[#c4a574] bg-white px-4 py-2 text-sm font-semibold" onClick={onClose}>
+            Close
+          </button>
+        ) : null}
       </div>
     </div>
   );
