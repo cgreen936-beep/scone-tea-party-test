@@ -1,0 +1,23 @@
+import { connection } from "next/server";
+import { readIngredientDeskFile, saveIngredientDeskFile } from "@/lib/ingredient-desk-file";
+
+const headers = { "Cache-Control": "no-store" };
+
+export async function GET() {
+  await connection();
+  const saved = await readIngredientDeskFile();
+  return Response.json(saved, { headers });
+}
+
+export async function POST(request: Request) {
+  await connection();
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: "Expected ingredient save JSON." }, { status: 400, headers });
+  }
+  const saved = await saveIngredientDeskFile(body);
+  if (!saved) return Response.json({ error: "Expected ingredient stock, prices, and confirmation flags." }, { status: 400, headers });
+  return Response.json(saved, { headers });
+}

@@ -204,6 +204,16 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
+let ingredientSyncTimer = 0;
+
+function scheduleIngredientFileSync() {
+  if (typeof window === "undefined") return;
+  window.clearTimeout(ingredientSyncTimer);
+  ingredientSyncTimer = window.setTimeout(() => {
+    void import("@/lib/ingredient-desk-sync").then((mod) => mod.syncIngredientDesk());
+  }, 500);
+}
+
 function write(next: DeskEdits) {
   cached = next;
   const raw = JSON.stringify(next);
@@ -214,6 +224,7 @@ function write(next: DeskEdits) {
     // The in-memory copy still applies for this tab when storage is blocked.
   }
   notify();
+  scheduleIngredientFileSync();
 }
 
 /** Server and the hydration render stay on the seeded box counts. Saved edits overlay those counts. */

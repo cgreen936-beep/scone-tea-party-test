@@ -884,6 +884,12 @@ export default function OpsDesk({
   const [receiptNote, setReceiptNote] = useState("");
   const receiptCameraRef = useRef<HTMLInputElement>(null);
   const desk = useDeskEdits();
+  const restoredIngredients = useRef(false);
+  useEffect(() => {
+    if (restoredIngredients.current) return;
+    restoredIngredients.current = true;
+    void import("@/lib/ingredient-desk-sync").then((mod) => mod.restoreIngredientDeskIfEmpty());
+  }, []);
   const supplierOrders = useSupplierOrders();
   const [settleNote, setSettleNote] = useState("");
   const seededCatalogue = useMemo(

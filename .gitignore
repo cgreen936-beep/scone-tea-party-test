@@ -41,6 +41,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# Ingredient desk saves are written at runtime. Export from the Ingredients page to keep a copy.
+/data/ingredient-desk-state.json
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
