@@ -70,7 +70,7 @@ import { AssistantPanel, DashboardHome, GuardianPanel, MarketingPanel, Morrisons
 import CalendarSyncCard, { type CalendarSyncOrder } from "@/app/calendar-sync-card";
 import { addressKey, companyKey, detailsFromOrders, formatAddress, mergeDetails, splitDeliveryAddress, type ClientAddress } from "@/lib/client-places";
 import { companyLabel } from "@/lib/company-seeds";
-import { resolvedCupsBoxType } from "@/lib/cups-direct";
+import { cupsDirectLinksFor, resolvedCupsBoxType } from "@/lib/cups-direct";
 import { isLocalMockBookingId } from "@/lib/mock-booking-reset";
 import { supplierNames, useSupplierItems } from "@/lib/supplier-store";
 import { syncBookingLines } from "./quick-booking";
@@ -235,7 +235,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: Array<{ id: TabId; l
     label: "Items & ingredients",
     items: [
       { id: "menu", label: "Menu items, recipes & costs" },
-      { id: "ingredients", label: "Ingredients" },
+      { id: "ingredients", label: "Ingredients and stock and suppliers" },
       { id: "supplies", label: "Ingredients & suppliers" },
     ],
   },
@@ -639,10 +639,16 @@ function shoppingListExport(items: ShoppingListItem[]): Array<Omit<ShoppingListI
   }));
 }
 
-function stockRowStyle(inStock: number, required: number): { backgroundColor: string } {
-  if (inStock <= 0 && required > 0) return { backgroundColor: "#fdecec" };
-  if (inStock < required) return { backgroundColor: "#fff1df" };
-  return { backgroundColor: "#e7f6ec" };
+function stockRowClass(inStock: number, required: number): string {
+  if (inStock <= 0 && required > 0) return "bg-[#fdecec] text-[#8a2b2b]";
+  if (inStock < required) return "bg-[#fff4e5] text-[#8a4b12]";
+  return "bg-[#e5f4ea] text-[#1f6b45]";
+}
+
+function shoppingRank(item: { inStock: number; netToBuy: number }): number {
+  if (item.netToBuy > 0 && item.inStock <= 0) return 0;
+  if (item.netToBuy > 0) return 1;
+  return 2;
 }
 
 function stockStatus(inStock: number, required: number): string {
@@ -1494,12 +1500,13 @@ export default function OpsDesk({
     () => Object.fromEntries(stockedRows.map((row) => [row.key, row.rawAmount])),
     [stockedRows],
   );
-  const visibleStockRows = useMemo(() => {
-    const needle = supplySearch.trim().toLowerCase();
-    if (!needle) return stockedRows;
-    return stockedRows.filter((row) => `${row.ingredient} ${row.packLabel}`.toLowerCase().includes(needle));
-  }, [stockedRows, supplySearch]);
   const shoppingList = useMemo(() => toShoppingList(stockedRows), [stockedRows]);
+  const shownShoppingList = useMemo(() => {
+    const needle = supplySearch.trim().toLowerCase();
+    return [...shoppingList]
+      .filter((item) => !needle || `${item.name} ${item.supplier}`.toLowerCase().includes(needle))
+      .sort((a, b) => shoppingRank(a) - shoppingRank(b) || a.name.localeCompare(b.name, "en-GB"));
+  }, [shoppingList, supplySearch]);
   const restockList = useMemo(() => shoppingList.filter((item) => item.netToBuy > 0), [shoppingList]);
   const orderList = useMemo(
     () =>
@@ -2625,7 +2632,7 @@ export default function OpsDesk({
               className={`rounded-md px-3 py-2 text-left text-sm font-semibold ${tab === "ingredients" ? "bg-[#7d3044] text-white" : "text-[#2c241c] hover:bg-[#f3eadc]"}`}
               onClick={() => openPage("ingredients")}
             >
-              Ingredients
+              Ingredients and stock and suppliers
             </button>
             <button
               type="button"
@@ -4616,10 +4623,10 @@ export default function OpsDesk({
           <section
             className="mt-6"
             role="tabpanel"
-            aria-label={tab === "ingredients" ? "Ingredients" : "Complete shopping list"}
+            aria-label={tab === "ingredients" ? "Ingredients and stock and suppliers" : "Complete shopping list"}
           >
             <h2 className="mb-4 text-xl font-semibold">
-              {tab === "ingredients" ? "Ingredients" : "Complete shopping list"}
+              {tab === "ingredients" ? "Ingredients and stock and suppliers" : "Complete shopping list"}
             </h2>
             {tab === "trolley" ? (
             <>
@@ -4705,124 +4712,6 @@ export default function OpsDesk({
                   onChangeStock={setStockOnHand}
                   onChangeConfirmed={(next) => updateDeskEdits((edits) => ({ ...edits, confirmedIngredients: next }))}
                 />
-                <h2 className="mt-8 text-lg font-semibold">Raw ingredients, rounded up to shop packs</h2>
-                <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-                  Each ordered platter or portion uses one recipe unit from the matrix. Required is that
-                  amount. Net to buy subtracts what is in stock, then packs round up to the shop pack.
-                  Covered lines stay visible at 0. Packaging from other suppliers is listed here
-                  and on the complete shopping list with its saved supplier link. An extra large sandwich platter is 10
-                  sandwiches and uses 1 seeded loaf plus 1 farmhouse loaf. A standard loaf platter is also
-                  10 sandwiches. Smaller boxes keep their own count: small and children&apos;s platters are 5,
-                  the large classic platter is 8, gluten-free is 8, brioche and bagels are 8, and bread buns
-                  are 12.
-                  {ingredientModel.sandwiches > 0
-                    ? ` This range makes ${ingredientModel.sandwiches} sandwiches.`
-                    : ""}
-                </p>
-                <div className="print-card mt-4 overflow-x-auto rounded-lg border border-[#e4d5c3] bg-white">
-                  <table className="w-full min-w-[1100px] text-left text-sm">
-                    <thead className="border-b border-[#eadfce] text-xs tracking-wide text-[#5c5146] uppercase">
-                      <tr>
-                        <th className="px-3 py-2 font-semibold">Ingredient</th>
-                        <th className="px-3 py-2 font-semibold">Pack</th>
-                        <th className="px-3 py-2 font-semibold">Required</th>
-                        <th className="px-3 py-2 font-semibold">In stock</th>
-                        <th className="px-3 py-2 font-semibold">Net to buy</th>
-                        <th className="px-3 py-2 font-semibold">Packs to buy</th>
-                        <th className="px-3 py-2 font-semibold">Cost</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleStockRows.map((row) => (
-                        <tr key={row.key} className="border-b border-[#f0e6d8]">
-                          <td className="px-3 py-3 font-medium">{row.ingredient}</td>
-                          <td className="px-3 py-3">
-                            {row.packLabel} ({formatNumber(row.packSize)} {unitWord(row.packSize, row.unit)})
-                            {(() => {
-                              const link = shoppingLinkFor({
-                                name: row.ingredient,
-                                supplier: row.supplier,
-                                shoppingUrl: row.url,
-                                channel: row.channel,
-                              });
-                              return (
-                                <>
-                                  {" "}
-                                  <a className="font-semibold text-[#7d3044] underline" href={link.href} target="_blank" rel="noopener noreferrer">
-                                    {link.saved ? "Open supplier link" : "Search link"}
-                                  </a>
-                                  {row.supplier ? ` · ${row.supplier}` : ""}
-                                </>
-                              );
-                            })()}
-                          </td>
-                          <td className="px-3 py-3 tabular-nums">
-                            {formatNumber(row.rawAmount)} {unitWord(row.rawAmount, row.unit)}
-                          </td>
-                          <td className="px-3 py-3">
-                            <div className="flex items-center gap-2">
-                              <input
-                                className="w-24 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm tabular-nums"
-                                type="number"
-                                min="0"
-                                step="1"
-                                value={row.inStock}
-                                aria-label={`${row.ingredient} in stock`}
-                                onChange={(event) => {
-                                  const next = Math.max(0, Number(event.target.value) || 0);
-                                  setStockOnHand((current) => ({ ...current, [row.key]: next }));
-                                }}
-                              />
-                              <span className="text-xs text-[#5c5146]">{row.unit}</span>
-                              <button
-                                type="button"
-                                className="text-xs font-semibold text-[#7d3044] underline"
-                                onClick={() =>
-                                  setStockOnHand((current) => {
-                                    const next = { ...current };
-                                    delete next[row.key];
-                                    return next;
-                                  })
-                                }
-                              >
-                                Clear
-                              </button>
-                            </div>
-                          </td>
-                          <td className="px-3 py-3 tabular-nums">
-                            {formatNumber(row.netAmount)} {unitWord(row.netAmount, row.unit)}
-                            {row.netPacks === 0 ? (
-                              <span className="ml-2 inline-flex rounded-full bg-[#e5f4ea] px-2 py-0.5 text-xs font-bold text-[#1f6b45]">
-                                Covered
-                              </span>
-                            ) : null}
-                          </td>
-                          <td className="px-3 py-3 text-lg font-semibold tabular-nums">{row.netPacks}</td>
-                          <td className="px-3 py-3 font-semibold tabular-nums">{gbp(row.netPacks * row.packPrice)}</td>
-                        </tr>
-                      ))}
-                      {visibleStockRows.length === 0 ? (
-                        <tr>
-                          <td className="px-3 py-4 text-[#5c5146]" colSpan={7}>
-                            No recipe lines fall in this range.
-                          </td>
-                        </tr>
-                      ) : null}
-                    </tbody>
-                  </table>
-                </div>
-                {ingredientModel.uncovered.length > 0 ? (
-                  <div className="mt-4 rounded-lg border border-[#e7c9a1] bg-[#fff8ee] px-4 py-3 text-sm">
-                    <p className="font-semibold text-[#6b3208]">No recipe on file</p>
-                    <ul className="mt-2 list-disc pl-5 text-[#6b3208]">
-                      {ingredientModel.uncovered.map((item) => (
-                        <li key={item.name}>
-                          {item.quantity}× {item.name} is not in the shop list.
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
               </div>
             ) : (
               <div className="mt-4">
@@ -4866,7 +4755,7 @@ export default function OpsDesk({
                   </button>
                 </div>
                 <p className="mt-3 text-sm leading-6 text-[#5c5146]">
-                  The complete shopping list gathers every ingredient that still needs buying in this range, from Morrisons and from other suppliers. Each row opens the saved supplier link. When no link is saved, it opens a search for that item.
+                  The complete shopping list gathers every ingredient used in this range. Lines with nothing in stock come first in red, then lines that are only partly covered. Lines already in stock follow in green so the stock count can be checked. Each row opens the saved supplier link. When no link is saved, it opens a search for that item. Cups Direct rows open the Cups Direct product page.
                 </p>
                 {orderNote ? <p className="mt-3 text-sm leading-6 text-[#3d342b]">{orderNote}</p> : null}
                 <details className="no-print mt-4 rounded-lg border border-[#e4d5c3] bg-white">
@@ -4908,12 +4797,13 @@ export default function OpsDesk({
                       </tr>
                     </thead>
                     <tbody>
-                      {restockList.map((item) => {
+                      {shownShoppingList.map((item) => {
                         const progressKey = trolleyProgressKey(item);
                         const added = trolleyAdded[progressKey] === true;
                         const status = stockStatus(item.inStock, item.required);
+                        const cupsLinks = cupsDirectLinksFor({ name: item.name, supplier: item.supplier });
                         return (
-                          <tr key={progressKey} className="border-b border-[#f0e6d8]" style={stockRowStyle(item.inStock, item.required)}>
+                          <tr key={progressKey} className={`border-b border-[#f0e6d8] ${stockRowClass(item.inStock, item.required)}`}>
                             <td className="px-3 py-3 font-medium">
                               {item.name}
                               <span className="mt-1 block text-xs font-semibold">{item.supplier}</span>
@@ -4925,7 +4815,7 @@ export default function OpsDesk({
                             <td className="px-3 py-3">
                               <div className="flex items-center gap-2">
                                 <input
-                                  className="w-24 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm tabular-nums"
+                                  className="w-24 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm text-[#2c241c] tabular-nums"
                                   type="number"
                                   min="0"
                                   step="any"
@@ -4949,14 +4839,24 @@ export default function OpsDesk({
                             </td>
                             <td className="px-3 py-3 text-lg font-semibold tabular-nums">{item.trolleyPacks}</td>
                             <td className="px-3 py-3">
-                              <a
-                                className="font-semibold text-[#7d3044] underline"
-                                href={item.shoppingUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                {item.savedLink ? "Open supplier link" : "Search link"}
-                              </a>
+                              {cupsLinks.length > 0 ? (
+                                <div className="flex flex-col gap-1">
+                                  {cupsLinks.map((link) => (
+                                    <a key={link.href} className="font-semibold text-[#7d3044] underline" href={link.href} target="_blank" rel="noopener noreferrer">
+                                      {link.label}
+                                    </a>
+                                  ))}
+                                </div>
+                              ) : (
+                                <a
+                                  className="font-semibold text-[#7d3044] underline"
+                                  href={item.shoppingUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  {item.savedLink ? "Open supplier link" : "Search link"}
+                                </a>
+                              )}
                             </td>
                             <td className="px-3 py-3">
                               {item.trolleyPacks > 0 ? (
@@ -4976,10 +4876,10 @@ export default function OpsDesk({
                           </tr>
                         );
                       })}
-                      {restockList.length === 0 ? (
+                      {shownShoppingList.length === 0 ? (
                         <tr>
                           <td className="px-3 py-4 text-[#5c5146]" colSpan={7}>
-                            Nothing needs restocking in this range.
+                            No supplies are used in this range.
                           </td>
                         </tr>
                       ) : null}

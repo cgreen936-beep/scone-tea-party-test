@@ -113,6 +113,27 @@ export function cupsPot(size: string): CupsDirectPot | undefined {
   return CUPS_DIRECT_POTS.find((pot) => pot.size === size);
 }
 
+/** Product pages for a Cups Direct box, lid, or pot already stored on the catalogue. */
+export function cupsDirectLinksFor(item: { id?: string; name: string; supplier?: string }): Array<{ label: string; href: string }> {
+  const id = item.id ?? "";
+  const boxSize = id.match(/^box:cups-([1-4])$/)?.[1];
+  const potSize = id.match(/^pot:([1-4])$/)?.[1];
+  const namedSize = item.name.match(/size\s*([1-4])/i)?.[1] ?? "";
+  const cupsNamed = /cups\s*direct/i.test(item.supplier ?? "") || /cups\s*direct/i.test(item.name);
+  if (!boxSize && !potSize && !cupsNamed) return [];
+  const potItem = Boolean(potSize) || (/pot/i.test(item.name) && !/box/i.test(item.name));
+  if (potItem) {
+    const pot = cupsPot(potSize || namedSize);
+    return pot ? [{ label: `Order size ${pot.size} pot`, href: pot.url }] : [];
+  }
+  const pack = cupsPack(boxSize || namedSize);
+  if (!pack) return [];
+  return [
+    { label: `Order size ${pack.size} box`, href: pack.boxUrl },
+    { label: `Order size ${pack.size} lid`, href: pack.lidUrl },
+  ];
+}
+
 /** Pot each price only. Sizes 1 and 2 are 3p. Sizes 3 and 4 are 4p. Lids are not included. */
 const POT_EACH: Record<CupsDirectSize, number> = {
   "1": 0.03,

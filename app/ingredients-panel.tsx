@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "r
 import type { CatalogueItem, SupplyUnit } from "@/lib/costing";
 import { applyIngredientDeskState, ingredientDeskPayload, ingredientSaveNote, syncIngredientDesk } from "@/lib/ingredient-desk-sync";
 import { parseIngredientDeskState } from "@/lib/ingredient-desk-state";
+import { cupsDirectLinksFor } from "@/lib/cups-direct";
 import { morrisonsSearchUrl } from "@/lib/morrisons-url";
 import { isHttpUrl } from "@/lib/shopping-link";
 import { supplyStockKey } from "./stock-amend";
@@ -75,6 +76,7 @@ function IngredientEditor({
   const size = Number(packSize);
   const savedLink = isHttpUrl(item.morrisonsUrl) ? item.morrisonsUrl.trim() : "";
   const linkLocked = confirmed && Boolean(savedLink) && !linkUnlocked;
+  const cupsLinks = cupsDirectLinksFor(item);
   const searchHref = morrisonsSearchUrl(item.name);
 
   function touch() {
@@ -200,12 +202,20 @@ function IngredientEditor({
             <a className="block font-semibold text-[#7d3044] underline" href={savedLink} target="_blank" rel="noopener noreferrer">
               Actual item link
             </a>
-          ) : (
+          ) : cupsLinks.length === 0 ? (
             <p className="text-[#5c5146]">No item link yet</p>
+          ) : null}
+          {cupsLinks.length > 0 ? (
+            cupsLinks.map((link) => (
+              <a key={link.href} className="mt-1 block font-semibold text-[#7d3044] underline" href={link.href} target="_blank" rel="noopener noreferrer">
+                {link.label}
+              </a>
+            ))
+          ) : (
+            <a className="mt-1 block font-semibold text-[#7d3044] underline" href={searchHref} target="_blank" rel="noopener noreferrer">
+              Search Morrisons
+            </a>
           )}
-          <a className="mt-1 block font-semibold text-[#7d3044] underline" href={searchHref} target="_blank" rel="noopener noreferrer">
-            Search Morrisons
-          </a>
           {linkLocked ? (
             <button
               type="button"
@@ -310,6 +320,24 @@ function IngredientEditor({
   );
 }
 
+type SupplyFilter = "all" | "morrisons" | "cups" | "cleaning" | "other";
+
+const SUPPLY_FILTERS: Array<{ id: SupplyFilter; label: string }> = [
+  { id: "all", label: "All / default view" },
+  { id: "morrisons", label: "Morrisons" },
+  { id: "cups", label: "Cups Direct" },
+  { id: "cleaning", label: "Cleaning / office" },
+  { id: "other", label: "Other" },
+];
+
+function supplyGroup(item: CatalogueItem): Exclude<SupplyFilter, "all"> {
+  if (/cups\s*direct/i.test(item.supplier) || /cups\s*direct/i.test(item.name) || /^box:cups-/.test(item.id) || /^pot:[1-4]$/.test(item.id)) return "cups";
+  const blob = `${item.name} ${item.supplier} ${item.packLabel}`.toLowerCase();
+  if (/\bclean|\boffice\b|stationery|bleach|detergent|washing up|fairy|consumable|bin bag|kitchen roll|blue roll|tissue/.test(blob)) return "cleaning";
+  if (item.channel === "morrisons" || /morrison/i.test(item.supplier)) return "morrisons";
+  return "other";
+}
+
 function slug(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "ingredient";
 }
@@ -330,6 +358,7 @@ export default function IngredientsPanel({
   onChangeConfirmed: (next: Record<string, true>) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [supplyFilter, setSupplyFilter] = useState<SupplyFilter>("all");
   const [note, setNote] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState({
@@ -347,6 +376,7 @@ export default function IngredientsPanel({
     const needle = query.trim().toLowerCase();
     return catalogue
       .filter((item) => {
+        if (supplyFilter !== "all" && supplyGroup(item) !== supplyFilter) return false;
         if (!needle) return true;
         return `${item.name} ${item.supplier} ${item.packLabel} ${item.morrisonsUrl}`.toLowerCase().includes(needle);
       })
@@ -356,7 +386,7 @@ export default function IngredientsPanel({
         if (rank !== 0) return rank;
         return a.name.localeCompare(b.name, "en-GB") || a.packLabel.localeCompare(b.packLabel, "en-GB");
       });
-  }, [catalogue, confirmed, query]);
+  }, [catalogue, confirmed, query, supplyFilter]);
 
   function saveIngredient(item: CatalogueItem, patch: Partial<CatalogueItem>, stockCount: number, ticked: boolean) {
     onChangeCatalogue(catalogue.map((entry) => (entry.id === item.id ? { ...entry, ...patch } : entry)));
@@ -430,9 +460,9 @@ export default function IngredientsPanel({
 
   return (
     <div>
-      <h2 className="text-lg font-semibold">{`Ingredients (${catalogue.length})`}</h2>
+      <h2 className="text-lg font-semibold">{`Ingredients and stock and suppliers (${catalogue.length})`}</h2>
       <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-        Each row shows the name, stock, pack count, and links. Stock and packs update each other from the pack size, so 1.5 packs of 160 g is 240 g. Press Enter or click Save to store the row. More details opens the supplier, pack size, price, and item link. Unconfirmed rows stay at the top. A confirmed link stays as Actual item link until you choose Edit item link.
+        Each row shows the name, stock, pack count, and links. Stock and packs update each other from the pack size, so 1.5 packs of 160 g is 240 g. Press Enter or click Save to store the row. More details opens the supplier, pack size, price, and item link. Unconfirmed rows stay at the top. A confirmed link stays as Actual item link until you choose Edit item link. Cups Direct boxes, lids, and pots open their Cups Direct pages. The supplier list below narrows the rows.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={quietClass} onClick={exportSave}>Export ingredient save</button>
@@ -508,6 +538,19 @@ export default function IngredientsPanel({
           <p className="text-sm text-[#5c5146] sm:col-span-2">A new ingredient stays unconfirmed until you tick Confirmed by Sarah and click Save changes.</p>
         </form>
       </details>
+      <label className="mt-4 block max-w-sm text-sm">
+        <span className="mb-1 block font-medium">Supplier or type</span>
+        <select
+          className={controlClass}
+          value={supplyFilter}
+          aria-label="Supplier or type"
+          onChange={(event) => setSupplyFilter(event.target.value as SupplyFilter)}
+        >
+          {SUPPLY_FILTERS.map((option) => (
+            <option key={option.id} value={option.id}>{option.label}</option>
+          ))}
+        </select>
+      </label>
       <div className="mt-4 overflow-hidden rounded-lg border border-[#e4d5c3] bg-white">
         {rows.map((item) => (
           <IngredientEditor
@@ -519,7 +562,7 @@ export default function IngredientsPanel({
             onNote={setNote}
           />
         ))}
-        {rows.length === 0 ? <p className="px-3 py-4 text-sm text-[#5c5146]">No ingredients match that search.</p> : null}
+        {rows.length === 0 ? <p className="px-3 py-4 text-sm text-[#5c5146]">No ingredients match that supplier or search.</p> : null}
       </div>
     </div>
   );
