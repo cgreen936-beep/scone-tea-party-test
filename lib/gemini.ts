@@ -36,11 +36,21 @@ export function geminiModelName(): { model: string; note: string } {
   return { model: MODEL_DEFAULT, note: "GEMINI_MODEL was not a model name, so gemini-2.5-flash is used." };
 }
 
+function usableKey(value: string | undefined): string {
+  const key = value?.trim() ?? "";
+  if (!key || placeholder(key) || key.length < 12) return "";
+  return key;
+}
+
+/** Reads the server key only. The value is never returned to the browser. */
+function readGeminiKey(): string {
+  return usableKey(process.env.GEMINI_API_KEY) || usableKey(process.env.GOOGLE_GENERATIVE_AI_API_KEY);
+}
+
 export function geminiConfig(): GeminiConfig {
-  const key = process.env.GEMINI_API_KEY?.trim() ?? "";
-  const missing = !key || placeholder(key) || key.length < 12 ? ["GEMINI_API_KEY"] : [];
   const named = geminiModelName();
-  return { active: missing.length === 0, missing, model: named.model, modelNote: named.note };
+  const active = readGeminiKey().length > 0;
+  return { active, missing: active ? [] : ["GEMINI_API_KEY"], model: named.model, modelNote: named.note };
 }
 
 export function geminiFallbackStatus(reason: string): string {
@@ -60,7 +70,7 @@ export async function geminiText(system: string, prompt: string): Promise<Gemini
   try {
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent`, {
       method: "POST",
-      headers: { "x-goog-api-key": process.env.GEMINI_API_KEY?.trim() ?? "", "Content-Type": "application/json" },
+      headers: { "x-goog-api-key": readGeminiKey(), "Content-Type": "application/json" },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: "user", parts: [{ text: prompt }] }],

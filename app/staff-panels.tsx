@@ -557,11 +557,59 @@ export function GuardianPanel({
   const [open, setOpen] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [openItem, setOpenItem] = useState<string | null>(null);
-  const local = localGuardian({
-    warnings: warnings.map((warning) => `${warning.title}. ${warning.detail}`),
-    orderCount,
-    shortStock,
-  });
+  const warningLines = warnings.map((warning) => `${warning.title}. ${warning.detail}`);
+  const sentWarnings = JSON.stringify(warningLines.slice(0, 8));
+  const stamp = `${orderCount}|${shortStock}|${sentWarnings}`;
+  const [live, setLive] = useState<{ stamp: string; source: "local" | "gemini"; geminiStatus: string; text: string } | null>(null);
+  const local = localGuardian({ warnings: warningLines, orderCount, shortStock });
+  const fresh = live && live.stamp === stamp ? live : null;
+  const source = fresh?.source ?? "local";
+  const status = fresh?.geminiStatus ?? "Local desk data was used. This check uses the warnings already on the desk. Nothing is sent to Wix.";
+
+  useEffect(() => {
+    if (!open) return;
+    let cancel = false;
+    const requestStamp = stamp;
+    const lines = JSON.parse(sentWarnings) as string[];
+    void fetch("/api/gemini-desk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        task: "guardian",
+        warnings: lines,
+        orderCount,
+        shortStock,
+      }),
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("status");
+        return await response.json() as { source?: string; geminiStatus?: string; text?: string };
+      })
+      .then((body) => {
+        if (cancel) return;
+        setLive({
+          stamp: requestStamp,
+          source: body.source === "gemini" ? "gemini" : "local",
+          geminiStatus: typeof body.geminiStatus === "string" && body.geminiStatus.trim()
+            ? body.geminiStatus
+            : "Local desk data was used. This check uses the warnings already on the desk. Nothing is sent to Wix.",
+          text: typeof body.text === "string" ? body.text : "",
+        });
+      })
+      .catch(() => {
+        if (cancel) return;
+        setLive({
+          stamp: requestStamp,
+          source: "local",
+          geminiStatus: "Local desk data was used. The guardian could not be reached. Nothing is sent to Wix.",
+          text: "",
+        });
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [open, stamp, sentWarnings, orderCount, shortStock]);
+
   return (
     <section className="rounded-lg border border-[#e4d5c3] bg-white p-4" aria-label="AI guardian">
       <button type="button" className="flex w-full items-center justify-between gap-3 text-left" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
@@ -573,7 +621,8 @@ export function GuardianPanel({
       </button>
       {open ? (
         <div className="mt-3 space-y-3">
-          <p role="status" className="text-sm leading-6 text-[#6b3208]">Read only. This uses the warnings already on the desk. It does not call Gemini and it does not send anything to Wix.</p>
+          <p role="status" className={`text-sm leading-6 ${source === "gemini" ? "text-[#1f6b45]" : "text-[#6b3208]"}`}>{status}</p>
+          {source === "gemini" && fresh?.text ? <p className="text-sm leading-6 text-[#5c5146]">{fresh.text}</p> : null}
           {local.paragraphs.map((paragraph) => (
             <p key={paragraph} className="text-sm leading-6 text-[#5c5146]">{paragraph}</p>
           ))}
@@ -700,7 +749,7 @@ export function AssistantPanel({
   useEffect(() => {
     if (!open) return;
     let cancel = false;
-    void fetch("/api/assistant")
+    void fetch("/api/gemini-desk")
       .then(async (response) => {
         if (!response.ok) throw new Error("status");
         return await response.json() as { configured?: boolean };
@@ -718,12 +767,12 @@ export function AssistantPanel({
 
   async function ask() {
     setBusy(true);
-    const missed = { stamp: deskStamp, source: "local" as const, geminiStatus: "The assistant could not be reached. The 7 day figures below are calculated on this desk. Nothing is sent to Wix.", text: local.text, points: local.points };
+    const missed = { stamp: deskStamp, source: "local" as const, geminiStatus: "Local desk data was used. The assistant could not be reached. Nothing is sent to Wix.", text: local.text, points: local.points };
     try {
-      const response = await fetch("/api/assistant", {
+      const response = await fetch("/api/gemini-desk", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question, ...payload }),
+        body: JSON.stringify({ task: "assistant", question, ...payload }),
       });
       if (!response.ok) {
         setReply(missed);
