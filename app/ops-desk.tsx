@@ -4614,6 +4614,8 @@ export default function OpsDesk({
             <h2 className="mb-4 text-xl font-semibold">
               {tab === "ingredients" ? "Ingredients" : "Complete shopping list"}
             </h2>
+            {tab === "trolley" ? (
+            <>
             <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="grid flex-1 gap-4 sm:grid-cols-2">
                 <Field label="From">
@@ -4683,14 +4685,18 @@ export default function OpsDesk({
                   : `${rangedOrders.length} order${rangedOrders.length === 1 ? "" : "s"} from ${formatDate(appliedStart)} to ${formatDate(appliedEnd)}, including local mock orders and Wix bookings in that applied range${rangedOrders.length > 0 ? `: ${rangedOrders.map((order) => order.id).join(", ")}.` : "."}`}
               </p>
             )}
+            </>
+            ) : null}
 
             {tab === "ingredients" ? (
               <div className="mt-4">
                 <IngredientsPanel
                   catalogue={catalogue}
                   stock={stockOnHand}
+                  confirmed={desk.confirmedIngredients}
                   onChangeCatalogue={setCatalogue}
                   onChangeStock={setStockOnHand}
+                  onChangeConfirmed={(next) => updateDeskEdits((edits) => ({ ...edits, confirmedIngredients: next }))}
                 />
                 <h2 className="mt-8 text-lg font-semibold">Raw ingredients, rounded up to shop packs</h2>
                 <p className="mt-1 text-sm leading-6 text-[#5c5146]">

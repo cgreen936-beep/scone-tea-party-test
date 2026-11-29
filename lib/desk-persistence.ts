@@ -20,6 +20,8 @@ export interface DeskEdits {
   ingredientProfiles: Record<string, IngredientProfile>;
   /** Ingredients Sarah added on the Ingredients tab. */
   extraIngredients: CatalogueItem[];
+  /** Ingredient ids Sarah has ticked as confirmed. Missing ids stay unconfirmed. */
+  confirmedIngredients: Record<string, true>;
 }
 
 const EMPTY: DeskEdits = {
@@ -31,6 +33,7 @@ const EMPTY: DeskEdits = {
   settledDate: {},
   ingredientProfiles: {},
   extraIngredients: [],
+  confirmedIngredients: {},
 };
 
 const SEEDED_VIEW: DeskEdits = {
@@ -42,6 +45,7 @@ const SEEDED_VIEW: DeskEdits = {
   settledDate: {},
   ingredientProfiles: {},
   extraIngredients: [],
+  confirmedIngredients: {},
 };
 
 let presented: DeskEdits = SEEDED_VIEW;
@@ -56,9 +60,14 @@ function present(stored: DeskEdits): DeskEdits {
     Object.keys(stored.stockSettled).length === 0 &&
     Object.keys(stored.settledDate).length === 0 &&
     Object.keys(stored.ingredientProfiles).length === 0 &&
-    stored.extraIngredients.length === 0;
+    stored.extraIngredients.length === 0 &&
+    Object.keys(stored.confirmedIngredients ?? {}).length === 0;
   if (untouched) return SEEDED_VIEW;
-  const next: DeskEdits = { ...stored, stock: { ...SEEDED_BOX_STOCK, ...stored.stock } };
+  const next: DeskEdits = {
+    ...stored,
+    confirmedIngredients: stored.confirmedIngredients ?? {},
+    stock: { ...SEEDED_BOX_STOCK, ...stored.stock },
+  };
   const raw = JSON.stringify(next);
   if (raw === presentedRaw) return presented;
   presented = next;
@@ -156,6 +165,7 @@ function readStored(): DeskEdits {
       settledDate: flagRecord(row.settledDate, (key) => /^\d{4}-\d{2}-\d{2}$/.test(key)),
       ingredientProfiles: parseIngredientProfiles(row.ingredientProfiles),
       extraIngredients: parseExtraIngredients(row.extraIngredients),
+      confirmedIngredients: flagRecord(row.confirmedIngredients, (key) => key.trim().length > 0),
     };
     if (migrated.changed) {
       cachedRaw = JSON.stringify(cached);

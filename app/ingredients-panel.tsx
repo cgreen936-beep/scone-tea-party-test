@@ -7,41 +7,63 @@ import { supplyStockKey } from "./stock-amend";
 
 const UNITS: SupplyUnit[] = ["g", "ml", "loaves", "units"];
 
+type IngredientMode = "book" | "packs";
+
 const controlClass =
   "w-full rounded-md border border-[#e4d5c3] bg-white px-3 py-2 text-sm text-[#2c241c] shadow-sm outline-none focus:border-[#7d3044] focus:ring-2 focus:ring-[#7d3044]/30";
-
-const secondaryClass =
-  "inline-flex items-center justify-center gap-2 rounded-md border border-[#c4a574] bg-white px-3 py-2 text-sm font-semibold text-[#2c241c] hover:bg-[#faf6ef]";
 
 const primaryClass =
   "inline-flex items-center justify-center gap-2 rounded-md bg-[#7d3044] px-4 py-2 text-sm font-semibold text-white hover:bg-[#682736]";
 
+function roundAmount(value: number): number {
+  return Math.round((Number.isFinite(value) ? value : 0) * 1000) / 1000;
+}
+
+function amountText(value: number): string {
+  return String(roundAmount(value));
+}
+
+function packsFromStock(onHand: number, packSize: number): string {
+  if (!(packSize > 0)) return "0";
+  return amountText(onHand / packSize);
+}
+
+function gbp(value: number): string {
+  return `£${(Number.isFinite(value) ? value : 0).toFixed(2)}`;
+}
+
 function IngredientEditor({
   item,
   onHand,
+  confirmed,
+  mode,
   onSave,
-  onStock,
+  onUnconfirm,
   onNote,
 }: {
   item: CatalogueItem;
   onHand: number;
+  confirmed: boolean;
+  mode: IngredientMode;
   onSave: (item: CatalogueItem, patch: Partial<CatalogueItem>, stockCount: number) => void;
-  onStock: (item: CatalogueItem, stockCount: number, message: string) => void;
+  onUnconfirm: (id: string) => void;
   onNote: (message: string) => void;
 }) {
   const [supplier, setSupplier] = useState(item.supplier);
   const [packSize, setPackSize] = useState(String(item.packSize));
-  const [count, setCount] = useState(String(onHand));
+  const [price, setPrice] = useState(amountText(item.cost));
+  const [count, setCount] = useState(amountText(onHand));
+  const [packs, setPacks] = useState(packsFromStock(onHand, item.packSize));
   const [link, setLink] = useState(item.morrisonsUrl);
-  const [received, setReceived] = useState("");
-  const [adjust, setAdjust] = useState("");
   const [saved, setSaved] = useState("");
-  const savedKey = `${item.supplier}|${item.packSize}|${item.morrisonsUrl}|${onHand}`;
+  const savedKey = `${item.supplier}|${item.packSize}|${item.cost}|${item.morrisonsUrl}|${onHand}`;
   const [baseline, setBaseline] = useState(savedKey);
   if (saved === "" && savedKey !== baseline) {
     setSupplier(item.supplier);
     setPackSize(String(item.packSize));
-    setCount(String(onHand));
+    setPrice(amountText(item.cost));
+    setCount(amountText(onHand));
+    setPacks(packsFromStock(onHand, item.packSize));
     setLink(item.morrisonsUrl);
     setBaseline(savedKey);
   }
@@ -51,11 +73,18 @@ function IngredientEditor({
     shoppingUrl: link.trim(),
     channel: /morrison/i.test(supplier) ? "morrisons" : "other",
   });
+  const size = Number(packSize);
+  const packCount = Number(packs);
+  const packTotal = size > 0 && Number.isFinite(packCount) ? roundAmount(Math.max(0, packCount) * size) : 0;
 
-  function save() {
-    const size = Number(packSize);
+  function touch() {
+    setSaved("");
+    if (confirmed) onUnconfirm(item.id);
+  }
+
+  function confirm() {
     if (!(size > 0)) {
-      onNote(`Enter a pack quantity greater than 0 for ${item.name}.`);
+      onNote(`Enter a pack size greater than 0 for ${item.name}.`);
       setSaved("");
       return;
     }
@@ -65,52 +94,60 @@ function IngredientEditor({
       setSaved("");
       return;
     }
+    const nextPrice = roundAmount(Math.max(0, Number(price) || 0));
     const nextSupplier = (/groceries\.morrisons\.com/i.test(trimmed) ? "Morrisons" : supplier.trim()) || item.supplier;
-    const stockCount = Math.max(0, Math.round((Number(count) || 0) * 1000) / 1000);
+    const stockCount = mode === "packs"
+      ? packTotal
+      : roundAmount(Math.max(0, Number(count) || 0));
+    const nextSize = roundAmount(size);
     if (/groceries\.morrisons\.com/i.test(trimmed)) setSupplier(nextSupplier);
     onSave(item, {
       supplier: nextSupplier,
       channel: /morrison/i.test(nextSupplier) ? "morrisons" : "other",
-      packSize: Math.round(size * 1000) / 1000,
+      packSize: nextSize,
+      cost: nextPrice,
       morrisonsUrl: trimmed,
     }, stockCount);
-    setCount(String(stockCount));
-    setBaseline(`${nextSupplier}|${Math.round(size * 1000) / 1000}|${trimmed}|${stockCount}`);
+    setPrice(amountText(nextPrice));
+    setCount(amountText(stockCount));
+    setPacks(packsFromStock(stockCount, nextSize));
+    setBaseline(`${nextSupplier}|${nextSize}|${nextPrice}|${trimmed}|${stockCount}`);
     setSaved("Saved");
-    onNote(`Saved ${item.name}. Supplier, pack, stock, and shopping link are stored in this browser.`);
-  }
-
-  function addReceived() {
-    const amount = Number(received);
-    if (!Number.isFinite(amount) || amount === 0) {
-      onNote(`Enter how much ${item.name} was received.`);
-      return;
-    }
-    const next = Math.max(0, Math.round(((Number(count) || 0) + amount) * 1000) / 1000);
-    setCount(String(next));
-    setReceived("");
-    setBaseline(`${supplier}|${packSize}|${link}|${next}`);
-    setSaved("Saved");
-    onStock(item, next, `Stocked in ${amount} ${item.unit} of ${item.name}. Saved in this browser. Shortages use this new count.`);
-  }
-
-  function applyAdjust() {
-    const amount = Number(adjust);
-    if (!Number.isFinite(amount) || amount === 0) {
-      onNote(`Enter an adjustment for ${item.name}. Use a minus amount to take stock off.`);
-      return;
-    }
-    const next = Math.max(0, Math.round(((Number(count) || 0) + amount) * 1000) / 1000);
-    setCount(String(next));
-    setAdjust("");
-    setBaseline(`${supplier}|${packSize}|${link}|${next}`);
-    setSaved("Saved");
-    onStock(item, next, `Adjusted ${item.name} by ${amount} ${item.unit}. Saved in this browser. The shortage list uses this count.`);
+    onNote(
+      mode === "packs"
+        ? `Confirmed ${item.name}. ${amountText(Math.max(0, packCount))} packs x ${amountText(nextSize)} ${item.unit} is ${amountText(stockCount)} ${item.unit} in stock.`
+        : `Confirmed ${item.name}. Price, supplier, pack, stock, and shopping link are stored in this browser.`,
+    );
   }
 
   return (
     <tr className="border-b border-[#f0e6d8] align-top">
-      <td className="px-3 py-3 font-medium">{item.name}</td>
+      <td className="px-3 py-3 font-medium">
+        {item.name}
+        {confirmed ? null : (
+          <span className="mt-1 block text-xs font-semibold text-[#8a4b12]">Unconfirmed by Sarah</span>
+        )}
+      </td>
+      <td className="px-3 py-3">
+        <label className="block text-xs font-semibold text-[#5c5146]">
+          Price
+          <span className="mt-1 flex items-center gap-1 text-sm font-normal text-[#2c241c]">
+            <span>{gbp(Number(price) || 0)}</span>
+          </span>
+        </label>
+        <input
+          className="mt-1 w-24 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm tabular-nums"
+          type="number"
+          min="0"
+          step="0.01"
+          value={price}
+          aria-label={`${item.name} price`}
+          onChange={(event) => {
+            setPrice(event.target.value);
+            touch();
+          }}
+        />
+      </td>
       <td className="px-3 py-3">
         <input
           className="w-36 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm"
@@ -118,7 +155,7 @@ function IngredientEditor({
           aria-label={`${item.name} supplier`}
           onChange={(event) => {
             setSupplier(event.target.value);
-            setSaved("");
+            touch();
           }}
         />
       </td>
@@ -130,10 +167,10 @@ function IngredientEditor({
             min="0"
             step="any"
             value={packSize}
-            aria-label={`${item.name} pack quantity`}
+            aria-label={`${item.name} pack size`}
             onChange={(event) => {
               setPackSize(event.target.value);
-              setSaved("");
+              touch();
             }}
           />
           <span className="text-xs text-[#5c5146]">{item.unit}</span>
@@ -141,48 +178,43 @@ function IngredientEditor({
         <p className="mt-1 text-xs text-[#5c5146]">{item.packLabel}</p>
       </td>
       <td className="px-3 py-3">
-        <input
-          className="w-24 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm tabular-nums"
-          type="number"
-          min="0"
-          step="any"
-          value={count}
-          aria-label={`${item.name} stock count`}
-          onChange={(event) => {
-            setCount(event.target.value);
-            setSaved("");
-          }}
-        />
-        <p className="mt-1 text-xs text-[#5c5146]">{item.unit}</p>
-      </td>
-      <td className="px-3 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            className="w-20 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm tabular-nums"
-            type="number"
-            min="0"
-            step="any"
-            value={received}
-            aria-label={`${item.name} stock received`}
-            onChange={(event) => setReceived(event.target.value)}
-          />
-          <button type="button" className={secondaryClass} onClick={addReceived}>
-            Add received
-          </button>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input
-            className="w-20 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm tabular-nums"
-            type="number"
-            step="any"
-            value={adjust}
-            aria-label={`${item.name} stock adjustment`}
-            onChange={(event) => setAdjust(event.target.value)}
-          />
-          <button type="button" className={secondaryClass} onClick={applyAdjust}>
-            Log adjustment
-          </button>
-        </div>
+        {mode === "packs" ? (
+          <>
+            <input
+              className="w-24 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm tabular-nums"
+              type="number"
+              min="0"
+              step="any"
+              value={packs}
+              aria-label={`${item.name} current packs in stock`}
+              onChange={(event) => {
+                setPacks(event.target.value);
+                touch();
+              }}
+            />
+            <p className="mt-1 text-xs text-[#5c5146]">
+              {size > 0
+                ? `${amountText(Math.max(0, Number.isFinite(packCount) ? packCount : 0))} packs of ${amountText(size)} ${item.unit} is ${amountText(packTotal)} ${item.unit}.`
+                : "Enter a pack size above 0."}
+            </p>
+          </>
+        ) : (
+          <>
+            <input
+              className="w-24 rounded-md border border-[#e4d5c3] bg-white px-2 py-1 text-sm tabular-nums"
+              type="number"
+              min="0"
+              step="any"
+              value={count}
+              aria-label={`${item.name} stock count`}
+              onChange={(event) => {
+                setCount(event.target.value);
+                touch();
+              }}
+            />
+            <p className="mt-1 text-xs text-[#5c5146]">{item.unit}</p>
+          </>
+        )}
       </td>
       <td className="px-3 py-3">
         <input
@@ -192,18 +224,25 @@ function IngredientEditor({
           placeholder="https://"
           onChange={(event) => {
             setLink(event.target.value);
-            setSaved("");
+            touch();
           }}
         />
         <a className="mt-1 inline-block text-xs font-semibold text-[#7d3044] underline" href={preview.href} target="_blank" rel="noopener noreferrer">
           {preview.saved ? "Open supplier link" : "Search link"}
         </a>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <button type="button" className={primaryClass} onClick={save}>
-            Save changes
-          </button>
-          {saved ? <span className="text-xs font-semibold text-[#1f6b45]">{saved}</span> : null}
-        </div>
+        <label className="mt-2 flex items-center gap-2 text-sm font-semibold">
+          <input
+            type="checkbox"
+            checked={confirmed}
+            aria-label={`Confirmed by Sarah for ${item.name}`}
+            onChange={(event) => {
+              if (event.target.checked) confirm();
+              else onUnconfirm(item.id);
+            }}
+          />
+          Confirmed by Sarah
+        </label>
+        {saved && confirmed ? <p className="mt-1 text-xs font-semibold text-[#1f6b45]">{saved}</p> : null}
       </td>
     </tr>
   );
@@ -216,42 +255,59 @@ function slug(value: string): string {
 export default function IngredientsPanel({
   catalogue,
   stock,
+  confirmed,
   onChangeCatalogue,
   onChangeStock,
+  onChangeConfirmed,
 }: {
   catalogue: CatalogueItem[];
   stock: Record<string, number>;
+  confirmed: Record<string, true>;
   onChangeCatalogue: (next: CatalogueItem[]) => void;
   onChangeStock: (next: Record<string, number>) => void;
+  onChangeConfirmed: (next: Record<string, true>) => void;
 }) {
   const [query, setQuery] = useState("");
   const [note, setNote] = useState("");
+  const [mode, setMode] = useState<IngredientMode>("book");
   const [draft, setDraft] = useState({
     name: "",
     supplier: "Morrisons",
     unit: "g" as SupplyUnit,
     packSize: "1",
     packLabel: "",
+    price: "",
     url: "",
     stock: "",
   });
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return catalogue.filter((item) => {
-      if (!needle) return true;
-      return `${item.name} ${item.supplier} ${item.packLabel} ${item.morrisonsUrl}`.toLowerCase().includes(needle);
-    });
-  }, [catalogue, query]);
+    return catalogue
+      .filter((item) => {
+        if (!needle) return true;
+        return `${item.name} ${item.supplier} ${item.packLabel} ${item.morrisonsUrl}`.toLowerCase().includes(needle);
+      })
+      .slice()
+      .sort((a, b) => {
+        const rank = (confirmed[a.id] ? 1 : 0) - (confirmed[b.id] ? 1 : 0);
+        if (rank !== 0) return rank;
+        return a.name.localeCompare(b.name, "en-GB") || a.packLabel.localeCompare(b.packLabel, "en-GB");
+      });
+  }, [catalogue, confirmed, query]);
 
   function saveIngredient(item: CatalogueItem, patch: Partial<CatalogueItem>, stockCount: number) {
     onChangeCatalogue(catalogue.map((entry) => (entry.id === item.id ? { ...entry, ...patch } : entry)));
     onChangeStock({ ...stock, [supplyStockKey(item)]: Math.max(0, stockCount) });
+    onChangeConfirmed({ ...confirmed, [item.id]: true });
   }
 
-  function saveStock(item: CatalogueItem, stockCount: number, message: string) {
-    onChangeStock({ ...stock, [supplyStockKey(item)]: Math.max(0, stockCount) });
-    setNote(message);
+  function unconfirm(id: string) {
+    if (!confirmed[id]) return;
+    const next = { ...confirmed };
+    delete next[id];
+    onChangeConfirmed(next);
+    setNote(`${catalogue.find((item) => item.id === id)?.name ?? "That ingredient"} is unconfirmed and stays at the top until you tick it again.`);
   }
 
   function addIngredient(event: FormEvent<HTMLFormElement>) {
@@ -264,6 +320,7 @@ export default function IngredientsPanel({
     const supplier = draft.supplier.trim() || "Other supplier";
     const packSize = Number(draft.packSize);
     const url = draft.url.trim();
+    const price = roundAmount(Math.max(0, Number(draft.price) || 0));
     if (url && !isHttpUrl(url)) {
       setNote("A shopping link needs to start with http:// or https://.");
       return;
@@ -276,7 +333,7 @@ export default function IngredientsPanel({
       unit: draft.unit,
       packSize: packSize > 0 ? packSize : 1,
       packLabel: draft.packLabel.trim() || name,
-      cost: 0,
+      cost: price,
       morrisonsUrl: url,
     };
     onChangeCatalogue([...catalogue, item]);
@@ -284,15 +341,37 @@ export default function IngredientsPanel({
     if (Number.isFinite(opening) && opening > 0) {
       onChangeStock({ ...stock, [supplyStockKey(item)]: opening });
     }
-    setDraft({ name: "", supplier: "Morrisons", unit: "g", packSize: "1", packLabel: "", url: "", stock: "" });
-    setNote(`${name} is saved in this browser. It is on the ingredient list and in the shortage calculations.`);
+    setDraft({ name: "", supplier: "Morrisons", unit: "g", packSize: "1", packLabel: "", price: "", url: "", stock: "" });
+    setNote(`${name} is saved in this browser as unconfirmed. Tick Confirmed by Sarah when the row is ready.`);
   }
 
   return (
-    <div className="mt-4">
-      <h2 className="text-lg font-semibold">{`Ingredients (${catalogue.length})`}</h2>
+    <div>
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Ingredient views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "book"}
+          className={`rounded-full px-3 py-1.5 text-sm font-semibold ${mode === "book" ? "bg-[#7d3044] text-white" : "border border-[#e4d5c3] bg-white text-[#2c241c] hover:bg-[#faf6ef]"}`}
+          onClick={() => setMode("book")}
+        >
+          Ingredients
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === "packs"}
+          className={`rounded-full px-3 py-1.5 text-sm font-semibold ${mode === "packs" ? "bg-[#7d3044] text-white" : "border border-[#e4d5c3] bg-white text-[#2c241c] hover:bg-[#faf6ef]"}`}
+          onClick={() => setMode("packs")}
+        >
+          Current packs in stock
+        </button>
+      </div>
+      <h2 className="mt-4 text-lg font-semibold">{`Ingredients (${catalogue.length})`}</h2>
       <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-        Every ingredient from the recipes, costings, and saved catalogue is listed here, including boxes and pots. Add a new ingredient, then use Save changes on a row to store the supplier, pack, stock, and shopping link in this browser. Add received and Log adjustment save the new stock count straight away. The complete shopping list uses the saved link.
+        {mode === "packs"
+          ? "Enter pack counts such as 1, 0.5, 1.5, or 1.8. The stock total is that count times the pack size, so 1.5 packs of 160 g is 240 g. Tick Confirmed by Sarah to store the price, supplier, pack, stock, and shopping link. Unconfirmed rows stay at the top."
+          : "Every ingredient from the recipes, costings, and saved catalogue is listed here, including boxes and pots. Edit the price, supplier, pack size, current stock, and shopping link, then tick Confirmed by Sarah to store them in this browser. Unconfirmed rows stay at the top. The complete shopping list uses the saved link and the saved stock."}
       </p>
       {note ? (
         <p role="status" className="mt-3 rounded-md border border-[#b7d7c4] bg-[#f1faf4] px-3 py-2 text-sm text-[#1f6b45]">
@@ -329,12 +408,16 @@ export default function IngredientsPanel({
             </select>
           </label>
           <label className="text-sm">
-            <span className="mb-1 block font-medium">Pack quantity</span>
+            <span className="mb-1 block font-medium">Pack size</span>
             <input className={controlClass} type="number" min="0" step="any" value={draft.packSize} onChange={(event) => setDraft((current) => ({ ...current, packSize: event.target.value }))} />
           </label>
           <label className="text-sm">
             <span className="mb-1 block font-medium">Pack label</span>
             <input className={controlClass} value={draft.packLabel} onChange={(event) => setDraft((current) => ({ ...current, packLabel: event.target.value }))} placeholder="Optional" />
+          </label>
+          <label className="text-sm">
+            <span className="mb-1 block font-medium">Price (£)</span>
+            <input className={controlClass} type="number" min="0" step="0.01" value={draft.price} onChange={(event) => setDraft((current) => ({ ...current, price: event.target.value }))} />
           </label>
           <label className="text-sm">
             <span className="mb-1 block font-medium">Starting stock</span>
@@ -345,18 +428,18 @@ export default function IngredientsPanel({
             <input className={controlClass} value={draft.url} onChange={(event) => setDraft((current) => ({ ...current, url: event.target.value }))} placeholder="https://" />
           </label>
           <button type="submit" className={primaryClass}>Add ingredient</button>
-          <p className="text-sm text-[#5c5146] sm:col-span-2">Add ingredient saves the new row in this browser.</p>
+          <p className="text-sm text-[#5c5146] sm:col-span-2">Add ingredient saves the new row in this browser. It stays unconfirmed until you tick it.</p>
         </form>
       </details>
       <div className="mt-4 overflow-x-auto rounded-lg border border-[#e4d5c3] bg-white">
-        <table className="w-full min-w-[1100px] text-left text-sm">
+        <table className="w-full min-w-[1200px] text-left text-sm">
           <thead className="border-b border-[#eadfce] text-xs tracking-wide text-[#5c5146] uppercase">
             <tr>
               <th className="px-3 py-2 font-semibold">Ingredient</th>
+              <th className="px-3 py-2 font-semibold">Price</th>
               <th className="px-3 py-2 font-semibold">Supplier</th>
               <th className="px-3 py-2 font-semibold">Pack</th>
-              <th className="px-3 py-2 font-semibold">In stock</th>
-              <th className="px-3 py-2 font-semibold">Stock in</th>
+              <th className="px-3 py-2 font-semibold">{mode === "packs" ? "Current packs in stock" : "In stock"}</th>
               <th className="px-3 py-2 font-semibold">Shopping link</th>
             </tr>
           </thead>
@@ -366,8 +449,10 @@ export default function IngredientsPanel({
                 key={item.id}
                 item={item}
                 onHand={stock[supplyStockKey(item)] ?? 0}
+                confirmed={confirmed[item.id] === true}
+                mode={mode}
                 onSave={saveIngredient}
-                onStock={saveStock}
+                onUnconfirm={unconfirm}
                 onNote={setNote}
               />
             ))}
