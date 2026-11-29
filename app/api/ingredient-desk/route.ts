@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { readIngredientDeskFile, saveIngredientDeskFile } from "@/lib/ingredient-desk-file";
-import { ingredientDatabaseHasEdits, readIngredientDeskFromDatabase, saveIngredientDeskToDatabase } from "@/lib/supabase/desk-records";
+import { ingredientDatabaseHasEdits, ingredientRecordCount, readIngredientDeskFromDatabase, saveIngredientDeskToDatabase } from "@/lib/supabase/desk-records";
 import { supabaseServerConfigured } from "@/lib/supabase/server";
 
 const headers = { "Cache-Control": "no-store" };
@@ -33,8 +33,15 @@ export async function POST(request: Request) {
   const saved = await saveIngredientDeskFile(body);
   if (!saved) return Response.json({ error: "Expected ingredient stock, prices, and confirmation flags." }, { status: 400, headers });
   const configured = supabaseServerConfigured();
-  if (configured && await saveIngredientDeskToDatabase(saved.state)) {
-    return Response.json({ state: saved.state, where: "database", configured: true }, { headers });
+  if (!configured) {
+    return Response.json({ ...saved, saved: 0, configured: false, error: "The database is not configured." }, { headers });
   }
-  return Response.json({ ...saved, configured }, { headers });
+  const stored = await saveIngredientDeskToDatabase(saved.state);
+  if (!stored.ok) {
+    return Response.json(
+      { ...saved, saved: 0, configured: true, error: stored.error || "The database did not store the ingredient desk." },
+      { status: 502, headers },
+    );
+  }
+  return Response.json({ state: saved.state, where: "database", configured: true, saved: ingredientRecordCount(saved.state), error: "" }, { headers });
 }

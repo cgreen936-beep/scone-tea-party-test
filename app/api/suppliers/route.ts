@@ -24,7 +24,10 @@ export async function POST(request: Request) {
   const items = parseSupplierRows((body as { items?: unknown })?.items ?? body);
   if (!items) return Response.json({ error: "Expected supplier items with an id, name, and cost." }, { status: 400, headers });
   const configured = supabaseServerConfigured();
-  if (!configured) return Response.json({ items, where: "local", configured: false }, { headers });
+  if (!configured) return Response.json({ items, saved: 0, where: "local", configured: false, error: "The database is not configured." }, { headers });
   const saved = await saveSuppliersToDatabase(items);
-  return Response.json({ items, where: saved ? "database" : "local", configured: true }, { headers });
+  return Response.json(
+    { items, saved: saved.saved, where: saved.ok ? "database" : "local", configured: true, error: saved.error },
+    { status: saved.ok ? 200 : 502, headers },
+  );
 }

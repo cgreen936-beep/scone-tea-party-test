@@ -1,6 +1,6 @@
 "use client";
 
-import { noteDatabaseSave, noteDatabaseUnreachable, noteLocalSave } from "@/lib/desk-save-status";
+import { noteDatabaseError, noteDatabaseSave, noteDatabaseUnreachable, noteLocalSave } from "@/lib/desk-save-status";
 import { getDeskEdits, updateDeskEdits } from "@/lib/desk-persistence";
 import {
   ingredientDeskHasEdits,
@@ -49,8 +49,9 @@ export function applyIngredientDeskState(state: IngredientDeskState) {
   }));
 }
 
-function rememberWhere(where: string | undefined, configured: boolean | undefined) {
-  if (where === "database") noteDatabaseSave();
+function rememberWhere(where: string | undefined, configured: boolean | undefined, error?: string) {
+  if (where === "database" && !error) noteDatabaseSave();
+  else if (error) noteDatabaseError(error);
   else if (configured) noteDatabaseUnreachable();
   else noteLocalSave();
 }
@@ -63,12 +64,12 @@ export async function syncIngredientDesk(): Promise<"database" | "file" | "memor
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(ingredientDeskPayload()),
     });
+    const body = await response.json().catch(() => ({})) as { where?: string; configured?: boolean; error?: string };
     if (!response.ok) {
-      noteLocalSave();
+      rememberWhere(body.where, body.configured, body.error || `The server returned HTTP ${response.status}.`);
       return "browser";
     }
-    const body = (await response.json()) as { where?: string; configured?: boolean };
-    rememberWhere(body.where, body.configured);
+    rememberWhere(body.where, body.configured, body.error);
     if (body.where === "database" || body.where === "file" || body.where === "memory") return body.where;
     return "memory";
   } catch {

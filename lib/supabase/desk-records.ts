@@ -43,6 +43,30 @@ export function parseSupplierRows(value: unknown): SupplierRow[] | null {
   return items;
 }
 
+export interface DatabaseWrite {
+  ok: boolean;
+  saved: number;
+  error: string;
+}
+
+function publicDatabaseError(response: Response | null): Promise<string> {
+  if (!response) return Promise.resolve("The database could not be reached.");
+  return response.text().then((raw) => {
+    let detail = "";
+    try {
+      const parsed = JSON.parse(raw) as { code?: unknown; message?: unknown };
+      const code = typeof parsed.code === "string" ? parsed.code : "";
+      const message = typeof parsed.message === "string" ? parsed.message : "";
+      detail = `${code} ${message}`.trim();
+    } catch {
+      detail = raw;
+    }
+    detail = detail.replace(/[\u2014\u2013]/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+    if (!detail || /bearer|apikey|service_role|secret|eyJ/i.test(detail)) return `The database returned HTTP ${response.status}.`;
+    return `The database returned HTTP ${response.status}. ${detail}`;
+  }).catch(() => `The database returned HTTP ${response.status}.`);
+}
+
 async function rest(path: string, init: RequestInit = {}): Promise<Response | null> {
   const config = readSupabaseServerConfig();
   if (!config) return null;
@@ -66,19 +90,20 @@ function quotedIds(ids: string[]): string {
   return ids.filter(safeId).map((id) => `"${id}"`).join(",");
 }
 
-async function replaceRows(table: string, column: string, rows: unknown[], ids: string[]): Promise<boolean> {
+async function replaceRows(table: string, column: string, rows: unknown[], ids: string[]): Promise<DatabaseWrite> {
   if (rows.length > 0) {
     const saved = await rest(`${table}?on_conflict=${column}`, {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify(rows),
     });
-    if (!saved?.ok) return false;
+    if (!saved?.ok) return { ok: false, saved: 0, error: await publicDatabaseError(saved) };
   }
   const keep = quotedIds(ids);
   const filter = keep ? `${column}=not.in.(${keep})` : `${column}=not.is.null`;
   const removed = await rest(`${table}?${filter}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
-  return removed?.ok ?? false;
+  if (!removed?.ok) return { ok: false, saved: 0, error: await publicDatabaseError(removed) };
+  return { ok: true, saved: rows.length, error: "" };
 }
 
 export async function readSuppliersFromDatabase(): Promise<SupplierRow[] | null> {
@@ -99,7 +124,7 @@ export async function readSuppliersFromDatabase(): Promise<SupplierRow[] | null>
   })) ?? [];
 }
 
-export async function saveSuppliersToDatabase(items: SupplierRow[]): Promise<boolean> {
+export async function saveSuppliersToDatabase(items: SupplierRow[]): Promise<DatabaseWrite> {
   const rows = items.filter((item) => safeId(item.id)).map((item) => ({
     id: item.id,
     supplier: item.supplier,
@@ -127,7 +152,15 @@ export async function readIngredientDeskFromDatabase(): Promise<IngredientDeskSt
   });
 }
 
-export async function saveIngredientDeskToDatabase(state: IngredientDeskState): Promise<boolean> {
+export function ingredientRecordCount(state: IngredientDeskState): number {
+  return Object.keys(state.stock).length
+    + Object.keys(state.catalogueCosts).length
+    + Object.keys(state.ingredientProfiles).length
+    + state.extraIngredients.length
+    + Object.keys(state.confirmedIngredients).length;
+}
+
+export async function saveIngredientDeskToDatabase(state: IngredientDeskState): Promise<DatabaseWrite> {
   const response = await rest("ingredient_desk?on_conflict=id", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
@@ -141,7 +174,8 @@ export async function saveIngredientDeskToDatabase(state: IngredientDeskState): 
       updated_at: new Date().toISOString(),
     }),
   });
-  return response?.ok ?? false;
+  if (!response?.ok) return { ok: false, saved: 0, error: await publicDatabaseError(response) };
+  return { ok: true, saved: ingredientRecordCount(state), error: "" };
 }
 
 export function ingredientDatabaseHasEdits(state: IngredientDeskState | null): boolean {
@@ -192,7 +226,7 @@ export async function readCorporateDeskFromDatabase(): Promise<{ marks: Record<s
   return { marks, submissions };
 }
 
-export async function saveCorporateDeskToDatabase(marks: Record<string, unknown>, submissions: unknown[]): Promise<boolean> {
+export async function saveCorporateDeskToDatabase(marks: Record<string, unknown>, submissions: unknown[], replaceEmpty = true): Promise<DatabaseWrite & { marks: number; submissions: number }> {
   const markRows = Object.entries(marks).slice(0, 200).flatMap(([orderId, value]) => {
     if (!safeId(orderId) || !value || typeof value !== "object" || Array.isArray(value)) return [];
     const row = value as Record<string, unknown>;
@@ -216,7 +250,18 @@ export async function saveCorporateDeskToDatabase(marks: Record<string, unknown>
     if (!safeId(orderId)) return [];
     return [{ order_id: orderId, payload: entry, updated_at: new Date().toISOString() }];
   });
-  const marksSaved = await replaceRows("corporate_order_marks", "order_id", markRows, markRows.map((row) => row.order_id));
-  const submissionsSaved = await replaceRows("corporate_submissions", "order_id", submissionRows, submissionRows.map((row) => row.order_id));
-  return marksSaved && submissionsSaved;
+  const marksSaved = markRows.length > 0 || replaceEmpty
+    ? await replaceRows("corporate_order_marks", "order_id", markRows, markRows.map((row) => row.order_id))
+    : { ok: true, saved: 0, error: "" };
+  const submissionsSaved = submissionRows.length > 0 || replaceEmpty
+    ? await replaceRows("corporate_submissions", "order_id", submissionRows, submissionRows.map((row) => row.order_id))
+    : { ok: true, saved: 0, error: "" };
+  const error = [marksSaved.error, submissionsSaved.error].filter(Boolean).join(" ");
+  return {
+    ok: marksSaved.ok && submissionsSaved.ok,
+    saved: marksSaved.saved + submissionsSaved.saved,
+    marks: marksSaved.saved,
+    submissions: submissionsSaved.saved,
+    error,
+  };
 }

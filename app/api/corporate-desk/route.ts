@@ -21,12 +21,23 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "Expected corporate invoice records." }, { status: 400, headers });
   }
-  const row = body as { marks?: unknown; submissions?: unknown };
+  const row = body as { marks?: unknown; submissions?: unknown; replaceEmpty?: unknown };
   const marks = row.marks && typeof row.marks === "object" && !Array.isArray(row.marks) ? row.marks as Record<string, unknown> : null;
   const submissions = Array.isArray(row.submissions) ? row.submissions : null;
   if (!marks || !submissions) return Response.json({ error: "Expected marks and submissions." }, { status: 400, headers });
+  const replaceEmpty = row.replaceEmpty !== false;
   const configured = supabaseServerConfigured();
-  if (!configured) return Response.json({ where: "local", configured: false }, { headers });
-  const saved = await saveCorporateDeskToDatabase(marks, submissions);
-  return Response.json({ where: saved ? "database" : "local", configured: true }, { headers });
+  if (!configured) return Response.json({ where: "local", configured: false, saved: 0, marks: 0, submissions: 0, error: "The database is not configured." }, { headers });
+  const saved = await saveCorporateDeskToDatabase(marks, submissions, replaceEmpty);
+  return Response.json(
+    {
+      where: saved.ok ? "database" : "local",
+      configured: true,
+      saved: saved.saved,
+      marks: saved.marks,
+      submissions: saved.submissions,
+      error: saved.error,
+    },
+    { status: saved.ok ? 200 : 502, headers },
+  );
 }

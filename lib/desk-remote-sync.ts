@@ -1,15 +1,25 @@
 "use client";
 
 import { corporateSubmissionsClient, replaceCorporateSubmissions } from "@/lib/corporate-submissions";
-import { noteDatabaseMissing, noteDatabaseReady, noteDatabaseSave, noteDatabaseUnreachable, noteLocalSave } from "@/lib/desk-save-status";
-import { restoreIngredientDeskIfEmpty } from "@/lib/ingredient-desk-sync";
+import { noteDatabaseError, noteDatabaseMissing, noteDatabaseReady, noteDatabaseSave, noteDatabaseUnreachable, noteLocalSave, setDeskSaveStatus } from "@/lib/desk-save-status";
+import { ingredientDeskPayload, restoreIngredientDeskIfEmpty } from "@/lib/ingredient-desk-sync";
+import { ingredientDeskHasEdits } from "@/lib/ingredient-desk-state";
 import { orderMarksClient, replaceOrderMarks } from "@/lib/corporate-order-marks";
 import { currentSupplierItems, replaceSupplierItems } from "@/lib/supplier-store";
 
-function remember(where: string | undefined, configured: boolean | undefined) {
-  if (where === "database") noteDatabaseSave();
+function remember(where: string | undefined, configured: boolean | undefined, error?: string) {
+  if (where === "database" && !error) noteDatabaseSave();
+  else if (error) noteDatabaseError(error);
   else if (configured) noteDatabaseUnreachable();
   else noteLocalSave();
+}
+
+async function responseBody(response: Response): Promise<{ where?: string; configured?: boolean; error?: string; saved?: number; marks?: number; submissions?: number }> {
+  try {
+    return await response.json() as { where?: string; configured?: boolean; error?: string; saved?: number; marks?: number; submissions?: number };
+  } catch {
+    return {};
+  }
 }
 
 export async function syncSuppliers(): Promise<string> {
@@ -19,12 +29,12 @@ export async function syncSuppliers(): Promise<string> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ items: currentSupplierItems() }),
     });
+    const body = await responseBody(response);
     if (!response.ok) {
-      noteLocalSave();
+      remember(body.where, body.configured, body.error || `The server returned HTTP ${response.status}.`);
       return "local";
     }
-    const body = (await response.json()) as { where?: string; configured?: boolean };
-    remember(body.where, body.configured);
+    remember(body.where, body.configured, body.error);
     return body.where ?? "local";
   } catch {
     noteLocalSave();
@@ -52,12 +62,12 @@ export async function syncCorporate(): Promise<string> {
         submissions: corporateSubmissionsClient(),
       }),
     });
+    const body = await responseBody(response);
     if (!response.ok) {
-      noteLocalSave();
+      remember(body.where, body.configured, body.error || `The server returned HTTP ${response.status}.`);
       return "local";
     }
-    const body = (await response.json()) as { where?: string; configured?: boolean };
-    remember(body.where, body.configured);
+    remember(body.where, body.configured, body.error);
     return body.where ?? "local";
   } catch {
     noteLocalSave();
@@ -119,4 +129,111 @@ export async function restoreSharedDesk() {
   else if (configured && probes.includes("missing")) noteDatabaseUnreachable();
   else if (probes.includes("ready")) noteDatabaseReady();
   else noteDatabaseMissing();
+}
+
+function counted(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+async function pushOne(url: string, body: unknown): Promise<{ where: string; configured: boolean; error: string; saved: number; marks: number; submissions: number; status: number }> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const payload = await responseBody(response);
+  return {
+    where: payload.where ?? "local",
+    configured: payload.configured === true,
+    error: typeof payload.error === "string" ? payload.error.trim() : "",
+    saved: typeof payload.saved === "number" ? payload.saved : 0,
+    marks: typeof payload.marks === "number" ? payload.marks : 0,
+    submissions: typeof payload.submissions === "number" ? payload.submissions : 0,
+    status: response.status,
+  };
+}
+
+/** Sends the browser copies that already have records. An empty list is left untouched so it cannot wipe the database. */
+export async function pushLocalDeskToSupabase() {
+  const suppliers = currentSupplierItems();
+  const ingredients = ingredientDeskPayload();
+  const marks = orderMarksClient();
+  const submissions = corporateSubmissionsClient();
+  const hasIngredients = ingredientDeskHasEdits(ingredients);
+  const markCount = Object.keys(marks).length;
+  if (suppliers.length === 0 && !hasIngredients && markCount === 0 && submissions.length === 0) {
+    noteDatabaseError("Nothing in this browser to push.");
+    return;
+  }
+  setBusyMessage();
+  try {
+    const status = await fetch("/api/desk-status");
+    const statusBody = status.ok ? await status.json() as { configured?: boolean } : { configured: false };
+    if (statusBody.configured !== true) {
+      noteDatabaseError("The database is not configured. Nothing was pushed.");
+      return;
+    }
+    const parts: string[] = [];
+    const errors: string[] = [];
+    let total = 0;
+    const take = (label: string, result: { where: string; configured: boolean; error: string; saved: number; status: number }) => {
+      if (!result.configured) {
+        errors.push("The database is not configured. Nothing was pushed.");
+        return false;
+      }
+      if (result.status >= 400 || result.where !== "database" || result.error || result.saved < 1) {
+        errors.push(result.error || `The server returned HTTP ${result.status}. ${label} were not stored.`);
+        return true;
+      }
+      total += result.saved;
+      parts.push(label);
+      return true;
+    };
+    if (suppliers.length > 0) {
+      const result = await pushOne("/api/suppliers", { items: suppliers });
+      if (!take(counted(result.saved, "supplier", "suppliers"), result)) {
+        noteDatabaseError("The database is not configured. Nothing was pushed.");
+        return;
+      }
+    }
+    if (hasIngredients) {
+      const result = await pushOne("/api/ingredient-desk", ingredients);
+      if (!take(counted(result.saved, "ingredient line", "ingredient lines"), result)) {
+        noteDatabaseError("The database is not configured. Nothing was pushed.");
+        return;
+      }
+    }
+    if (markCount > 0 || submissions.length > 0) {
+      const result = await pushOne("/api/corporate-desk", { marks, submissions, replaceEmpty: false });
+      if (!result.configured) {
+        noteDatabaseError(total > 0 ? `Pushed ${counted(total, "record", "records")}: ${parts.join(", ")}. The database is not configured for the remaining records.` : "The database is not configured. Nothing was pushed.");
+        return;
+      }
+      if (result.marks > 0) {
+        total += result.marks;
+        parts.push(counted(result.marks, "order mark", "order marks"));
+      }
+      if (result.submissions > 0) {
+        total += result.submissions;
+        parts.push(counted(result.submissions, "submission", "submissions"));
+      }
+      if (result.status >= 400 || result.where !== "database" || result.error) {
+        errors.push(result.error || `The server returned HTTP ${result.status}. Corporate records were not stored.`);
+      } else if (result.marks < 1 && result.submissions < 1) {
+        errors.push("No corporate records were stored.");
+      }
+    }
+    if (errors.length > 0) {
+      const head = total > 0 ? `Pushed ${counted(total, "record", "records")}: ${parts.join(", ")}. ` : "Nothing was stored in Supabase. ";
+      noteDatabaseError(`${head}${errors[0]}`);
+      return;
+    }
+    setDeskSaveStatus(`Pushed ${counted(total, "record", "records")} to Supabase: ${parts.join(", ")}.`, "database");
+  } catch {
+    noteDatabaseError("The server could not be reached. Nothing was pushed.");
+  }
+}
+
+function setBusyMessage() {
+  noteDatabaseError("Pushing the saved browser records.");
 }

@@ -17,7 +17,7 @@ function emit(next: DeskSaveStatus | null) {
 }
 
 export function setDeskSaveStatus(message: string, tone: DeskSaveStatus["tone"]) {
-  const trimmed = message.trim().slice(0, 180);
+  const trimmed = message.trim().slice(0, 420);
   emit(trimmed ? { message: trimmed, tone } : null);
 }
 
@@ -39,6 +39,11 @@ export function noteDatabaseMissing() {
 
 export function noteDatabaseUnreachable() {
   setDeskSaveStatus("The database could not be reached. This copy stays in this browser.", "local");
+}
+
+export function noteDatabaseError(message: string) {
+  const trimmed = message.trim().slice(0, 420);
+  setDeskSaveStatus(trimmed || "The database did not store this copy.", "local");
 }
 
 function subscribe(listener: () => void) {
