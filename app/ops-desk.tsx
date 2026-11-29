@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from "react";
-import { ClipboardCopy, LogOut, Minus, Plus, Printer, Search, X } from "lucide-react";
+import { LogOut, Minus, Plus, Printer, Search, X } from "lucide-react";
 import BusinessOverviewPanel from "./business-overview-panel";
 import { WarningsPanel } from "./warnings-panel";
 import CorporateAccountsPanel from "./corporate-accounts-panel";
@@ -61,12 +61,13 @@ import { extractPostcode, orderSizeLabel, planDeliveryDays, tightSlotClashes, ti
 import { applyCatalogueCosts, getDeskEdits, mergeSavedRecipes, updateDeskEdits, useDeskEdits } from "@/lib/desk-persistence";
 import { applyIngredientBook, diffIngredientBook } from "@/lib/ingredient-book";
 import { shoppingLinkFor } from "@/lib/shopping-link";
+import { downloadShoppingListPdf } from "@/lib/shopping-list-pdf";
 import { settleUsedStock } from "@/lib/stock-settlement";
 import { useMenuTemplates } from "@/lib/menu-templates";
 import { driverSuggestion, settleDayPeople } from "@/lib/day-labour";
 import { addExtraStaff, materializeExtraStaff, removeExtraStaff, setDriverOn, setExtraStaffOn, setSarahOpen, updateExtraStaff, useDayLabour } from "@/lib/day-labour-store";
 import ReceiptScanner, { captureReceipt } from "@/app/receipt-scanner";
-import { AssistantPanel, DashboardHome, GuardianPanel, MarketingPanel, MorrisonsWizard, SiteAdvicePanel, WixAnalyticsCard } from "@/app/staff-panels";
+import { AssistantPanel, DashboardHome, GuardianPanel, MarketingPanel, SiteAdvicePanel, WixAnalyticsCard } from "@/app/staff-panels";
 import CalendarSyncCard, { type CalendarSyncOrder } from "@/app/calendar-sync-card";
 import { addressKey, companyKey, detailsFromOrders, formatAddress, mergeDetails, splitDeliveryAddress, type ClientAddress } from "@/lib/client-places";
 import { companyLabel } from "@/lib/company-seeds";
@@ -624,21 +625,6 @@ function toShoppingList(rows: StockedIngredientRow[]): ShoppingListItem[] {
   });
 }
 
-function shoppingListExport(items: ShoppingListItem[]): Array<Omit<ShoppingListItem, "stockKey">> {
-  return items.map((item) => ({
-    name: item.name,
-    supplier: item.supplier,
-    morrisonsUrl: item.morrisonsUrl,
-    shoppingUrl: item.shoppingUrl,
-    savedLink: item.savedLink,
-    required: item.required,
-    requiredUnit: item.requiredUnit,
-    inStock: item.inStock,
-    netToBuy: item.netToBuy,
-    trolleyPacks: item.trolleyPacks,
-  }));
-}
-
 function stockRowClass(inStock: number, required: number): string {
   if (inStock <= 0 && required > 0) return "bg-[#fdecec] text-[#8a2b2b]";
   if (inStock < required) return "bg-[#fff4e5] text-[#8a4b12]";
@@ -1069,12 +1055,8 @@ export default function OpsDesk({
   const [showCanceled, setShowCanceled] = useState(false);
   const [showOutsideDates, setShowOutsideDates] = useState(false);
   const [routeNotes, setRouteNotes] = useState<{ key: string; notes: Record<string, string> }>({ key: "", notes: {} });
-  const [copied, setCopied] = useState(false);
-  const [scriptCopied, setScriptCopied] = useState(false);
   const [orderNote, setOrderNote] = useState("");
   const [copyError, setCopyError] = useState("");
-  const [showStockAmend, setShowStockAmend] = useState(false);
-  const [supplySearch, setSupplySearch] = useState("");
   const [websiteCatalog, setWebsiteCatalog] = useState(menuCatalog);
   const [trolleyAdded, setTrolleyAdded] = useState<Record<string, boolean>>({});
   const submitting = useRef(false);
@@ -1501,12 +1483,10 @@ export default function OpsDesk({
     [stockedRows],
   );
   const shoppingList = useMemo(() => toShoppingList(stockedRows), [stockedRows]);
-  const shownShoppingList = useMemo(() => {
-    const needle = supplySearch.trim().toLowerCase();
-    return [...shoppingList]
-      .filter((item) => !needle || `${item.name} ${item.supplier}`.toLowerCase().includes(needle))
-      .sort((a, b) => shoppingRank(a) - shoppingRank(b) || a.name.localeCompare(b.name, "en-GB"));
-  }, [shoppingList, supplySearch]);
+  const shownShoppingList = useMemo(
+    () => [...shoppingList].sort((a, b) => shoppingRank(a) - shoppingRank(b) || a.name.localeCompare(b.name, "en-GB")),
+    [shoppingList],
+  );
   const restockList = useMemo(() => shoppingList.filter((item) => item.netToBuy > 0), [shoppingList]);
   const orderList = useMemo(
     () =>
@@ -2449,27 +2429,14 @@ export default function OpsDesk({
     window.print();
   }
 
-  async function copyShoppingList() {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(shoppingListExport(restockList), null, 2));
-      setCopied(true);
-      setCopyError("");
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopyError("Clipboard was blocked. Select the JSON below and copy it by hand.");
-    }
-  }
-
-  function downloadShoppingList() {
-    const blob = new Blob([JSON.stringify(shoppingListExport(restockList), null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "shopping-list.json";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+  function printShoppingList() {
+    downloadShoppingListPdf(shownShoppingList.map((item) => ({
+      name: item.name,
+      packs: item.trolleyPacks,
+      amount: item.required,
+      unit: item.requiredUnit,
+      supplier: item.supplier,
+    })));
   }
 
   async function orderFromMorrisons() {
@@ -2485,7 +2452,7 @@ export default function OpsDesk({
       await navigator.clipboard.writeText(text);
       setCopyError("");
     } catch {
-      setCopyError("Clipboard was blocked. The helper can still load this list from the ops desk, or you can copy the JSON below.");
+      setCopyError("Clipboard was blocked. Morrisons is open if the browser allowed the tab.");
     }
     try {
       await fetch("/api/shopping-list", {
@@ -2497,22 +2464,7 @@ export default function OpsDesk({
       /* The clipboard copy still lets the Morrisons helper load the list. */
     }
     const saved = rememberSupplierOrder(restockList.filter((item) => /morrison/i.test(item.supplier)));
-    setOrderNote(
-      `Morrisons should be open in a new tab. Sign in there if Chrome asks, then click Load from Clipboard in the helper. If no tab appeared, allow pop-ups and click again. ${saved}`,
-    );
-  }
-
-  async function copyUserscript() {
-    try {
-      const response = await fetch("/api/morrisons-userscript");
-      if (!response.ok) throw new Error("missing");
-      await navigator.clipboard.writeText(await response.text());
-      setScriptCopied(true);
-      setCopyError("");
-      window.setTimeout(() => setScriptCopied(false), 2000);
-    } catch {
-      setCopyError("Could not copy the userscript. Open scripts/morrisons-trolley-helper.user.js and copy it by hand.");
-    }
+    setOrderNote(saved);
   }
 
   const staff = Boolean(session?.canAccessOpsTabs);
@@ -2563,30 +2515,6 @@ export default function OpsDesk({
       },
     ]);
     setFormError("");
-  }
-
-  function openSupplierLinks() {
-    const links = restockList.map((item) => item.shoppingUrl).filter(Boolean);
-    if (links.length === 0) {
-      setCopyError("Nothing needs buying in this range.");
-      return;
-    }
-    const text = links.join("\n");
-    let blocked = 0;
-    for (const link of links.slice(0, 8)) {
-      const opened = window.open(link, "_blank");
-      if (opened) opened.opener = null;
-      else blocked += 1;
-    }
-    void navigator.clipboard.writeText(text).catch(() => {
-      setCopyError("Clipboard was blocked. The links are still listed on each row.");
-    });
-    const saved = rememberSupplierOrder(restockList);
-    setOrderNote(
-      blocked > 0
-        ? `${blocked} tabs were blocked. Allow pop-ups for this site, or use the copied list and open each row link. ${saved}`
-        : `Opened the supplier links that the browser allowed. The full link list is on the clipboard. ${saved}`,
-    );
   }
 
   return (
@@ -4664,41 +4592,11 @@ export default function OpsDesk({
               </p>
             ) : null}
 
-            <div className="no-print mt-4 flex flex-wrap items-end justify-between gap-3">
-              <label className="block min-w-[16rem] flex-1 text-sm">
-                <span className="mb-1 block font-medium">Search used supplies</span>
-                <input
-                  className={controlClass}
-                  value={supplySearch}
-                  onChange={(event) => setSupplySearch(event.target.value)}
-                  placeholder="Search ingredients and boxes"
-                  aria-label="Search used supplies"
-                />
-              </label>
-              <button
-                type="button"
-                className={secondaryClass}
-                aria-expanded={showStockAmend}
-                onClick={() => setShowStockAmend((open) => !open)}
-              >
-                {showStockAmend ? "Hide stock editor" : "Amend stock"}
-              </button>
-            </div>
-            {showStockAmend ? (
-              <StockAmend catalogue={catalogue} required={requiredStock} stock={stockOnHand} onChange={setStockOnHand} />
-            ) : null}
-
             {draftInvalid ? (
               <p role="alert" className="mt-4 text-sm text-[#8a2b2b]">
                 The pending start date is after the end date. Choose a range that runs forward, then click Apply.
               </p>
-            ) : (
-              <p className="mt-4 text-sm text-[#5c5146]">
-                {!datesReady
-                  ? "The next 4 days are being set from the UK date."
-                  : `${rangedOrders.length} order${rangedOrders.length === 1 ? "" : "s"} from ${formatDate(appliedStart)} to ${formatDate(appliedEnd)}, including local mock orders and Wix bookings in that applied range${rangedOrders.length > 0 ? `: ${rangedOrders.map((order) => order.id).join(", ")}.` : "."}`}
-              </p>
-            )}
+            ) : null}
             </>
             ) : null}
 
@@ -4708,6 +4606,8 @@ export default function OpsDesk({
                   catalogue={catalogue}
                   stock={stockOnHand}
                   confirmed={desk.confirmedIngredients}
+                  required={requiredStock}
+                  suppliers={savedSuppliers}
                   onChangeCatalogue={setCatalogue}
                   onChangeStock={setStockOnHand}
                   onChangeConfirmed={(next) => updateDeskEdits((edits) => ({ ...edits, confirmedIngredients: next }))}
@@ -4724,60 +4624,16 @@ export default function OpsDesk({
                   >
                     Order from Morrisons
                   </button>
-                  <button type="button" className={secondaryClass} onClick={openSupplierLinks} disabled={restockList.length === 0}>
-                    Open supplier links
-                  </button>
                   <button
                     type="button"
                     className={secondaryClass}
-                    onClick={() => setOrderNote(rememberSupplierOrder(restockList))}
-                    disabled={restockList.length === 0}
+                    onClick={printShoppingList}
+                    disabled={shownShoppingList.length === 0}
                   >
-                    Save supplier order
-                  </button>
-                  <MorrisonsWizard />
-                  <button
-                    type="button"
-                    className={secondaryClass}
-                    onClick={copyShoppingList}
-                    disabled={restockList.length === 0}
-                  >
-                    <ClipboardCopy aria-hidden="true" size={16} />
-                    {copied ? "Copied" : "Copy complete shopping list"}
-                  </button>
-                  <button
-                    type="button"
-                    className={secondaryClass}
-                    onClick={downloadShoppingList}
-                    disabled={restockList.length === 0}
-                  >
-                    Download shopping-list.json
+                    Print / download
                   </button>
                 </div>
-                <p className="mt-3 text-sm leading-6 text-[#5c5146]">
-                  The complete shopping list gathers every ingredient used in this range. Lines with nothing in stock come first in red, then lines that are only partly covered. Lines already in stock follow in green so the stock count can be checked. Each row opens the saved supplier link. When no link is saved, it opens a search for that item. Cups Direct rows open the Cups Direct product page.
-                </p>
                 {orderNote ? <p className="mt-3 text-sm leading-6 text-[#3d342b]">{orderNote}</p> : null}
-                <details className="no-print mt-4 rounded-lg border border-[#e4d5c3] bg-white">
-                  <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Userscript setup</summary>
-                  <div className="space-y-3 px-4 pb-4 text-sm leading-6 text-[#3d342b]">
-                    <ol className="list-decimal space-y-1 pl-5">
-                      <li>Install Tampermonkey or Violentmonkey in Chrome.</li>
-                      <li>Click Copy userscript code, create a new script, paste, and save.</li>
-                      <li>Click Order from Morrisons, then Load from Clipboard in the Morrisons helper. You sign in and pay yourself.</li>
-                    </ol>
-                    <p>
-                      <a className="font-semibold text-[#6b3208] underline" href="/morrisons-helper-test">
-                        Open the local dry run
-                      </a>{" "}
-                      to try the floating panel on mock product and search controls before installing the script in Chrome.
-                    </p>
-                    <button type="button" className={secondaryClass} onClick={copyUserscript}>
-                      <ClipboardCopy aria-hidden="true" size={16} />
-                      {scriptCopied ? "Copied" : "Copy userscript code"}
-                    </button>
-                  </div>
-                </details>
                 {copyError ? (
                   <p role="alert" className="mt-3 text-sm text-[#8a2b2b]">
                     {copyError}
@@ -4892,7 +4748,7 @@ export default function OpsDesk({
                     Orders saved from this shopping list stay here. Confirmed arrived adds the bought amount to each ingredient stock count and then locks that order so it cannot add stock again.
                   </p>
                   {supplierOrders.length === 0 ? (
-                    <p className="mt-3 text-sm text-[#5c5146]">No supplier orders saved yet. Save supplier order, Order from Morrisons, or Open supplier links to keep one here.</p>
+                    <p className="mt-3 text-sm text-[#5c5146]">No supplier orders saved yet. Order from Morrisons keeps the Morrisons lines here.</p>
                   ) : (
                     <div className="mt-3 space-y-3">
                       {supplierOrders.map((order) => {
@@ -4930,14 +4786,6 @@ export default function OpsDesk({
                     </div>
                   )}
                 </section>
-                <ol className="mt-4 list-decimal space-y-1 pl-5 text-sm leading-6 text-[#3d342b]">
-                  <li>Click Order from Morrisons. Packs still to buy are copied, and groceries.morrisons.com opens in a new tab. Chrome uses its own saved sign-in.</li>
-                  <li>In the helper, click Load from Clipboard. A saved product link opens directly. A line without one searches for the item name.</li>
-                  <li>Tick Added to trolley here as you go. Checkout and payment stay on the Morrisons site for you to confirm.</li>
-                </ol>
-                <pre className="print-card mt-4 max-h-[32rem] overflow-auto rounded-lg border border-[#e4d5c3] bg-[#fffaf3] p-4 text-xs leading-5">
-                  {JSON.stringify(shoppingListExport(shoppingList), null, 2)}
-                </pre>
               </div>
             )}
           </section>
