@@ -23,3 +23,26 @@ export function readSupabaseServerConfig(env: Record<string, string | undefined>
 export function supabaseServerConfigured(): boolean {
   return readSupabaseServerConfig() !== null;
 }
+
+function jwtRole(secret: string): string {
+  const parts = secret.split(".");
+  if (parts.length < 2) return "";
+  try {
+    const json = JSON.parse(Buffer.from(parts[1].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")) as { role?: unknown };
+    return typeof json.role === "string" ? json.role : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Says which kind of server key is configured. The key itself is never returned. */
+export function supabaseWriter(): "service" | "publishable" | "unknown" | "missing" {
+  const config = readSupabaseServerConfig();
+  if (!config) return "missing";
+  if (config.secret.startsWith("sb_secret_")) return "service";
+  if (config.secret.startsWith("sb_publishable_")) return "publishable";
+  const role = jwtRole(config.secret);
+  if (role === "service_role") return "service";
+  if (role === "anon" || role === "authenticated") return "publishable";
+  return "unknown";
+}

@@ -32,7 +32,7 @@ export default function DeskSaveStatus() {
         disabled={busy}
         onClick={() => void push()}
       >
-        {busy ? "Pushing local data" : "Push local data to Supabase"}
+        {busy ? "Pushing items and desk data" : "Push items and desk data to Supabase"}
       </button>
     </div>
   );

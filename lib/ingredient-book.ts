@@ -26,7 +26,7 @@ export function emptyIngredientBook(): { profiles: Record<string, IngredientProf
 export function parseIngredientProfiles(value: unknown): Record<string, IngredientProfile> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const next: Record<string, IngredientProfile> = {};
-  for (const [id, raw] of Object.entries(value).slice(0, 400)) {
+  for (const [id, raw] of Object.entries(value).slice(0, 800)) {
     if (!id.trim() || !raw || typeof raw !== "object" || Array.isArray(raw)) continue;
     const row = raw as IngredientProfile;
     const profile: IngredientProfile = {};

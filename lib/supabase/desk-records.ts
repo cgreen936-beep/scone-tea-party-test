@@ -61,9 +61,10 @@ function publicDatabaseError(response: Response | null): Promise<string> {
     } catch {
       detail = raw;
     }
-    detail = detail.replace(/[\u2014\u2013]/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
-    if (!detail || /bearer|apikey|service_role|secret|eyJ/i.test(detail)) return `The database returned HTTP ${response.status}.`;
-    return `The database returned HTTP ${response.status}. ${detail}`;
+    detail = detail.replace(/[\u2014\u2013]/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+    const refused = response.status === 403 ? " The server key reached the table, but the database role is not allowed to write it." : "";
+    if (!detail || /bearer|apikey|service_role|secret|eyJ/i.test(detail)) return `The database returned HTTP ${response.status}.${refused}`;
+    return `The database returned HTTP ${response.status}. ${detail}${refused}`;
   }).catch(() => `The database returned HTTP ${response.status}.`);
 }
 
@@ -138,7 +139,10 @@ export async function saveSuppliersToDatabase(items: SupplierRow[]): Promise<Dat
 }
 
 export async function readIngredientDeskFromDatabase(): Promise<IngredientDeskState | null> {
-  const response = await rest("ingredient_desk?id=eq.desk&select=stock,catalogue_costs,ingredient_profiles,extra_ingredients,confirmed_ingredients");
+  const withRecipes = await rest("ingredient_desk?id=eq.desk&select=stock,catalogue_costs,ingredient_profiles,extra_ingredients,confirmed_ingredients,recipes");
+  const response = withRecipes?.ok
+    ? withRecipes
+    : await rest("ingredient_desk?id=eq.desk&select=stock,catalogue_costs,ingredient_profiles,extra_ingredients,confirmed_ingredients");
   if (!response?.ok) return null;
   const rows = (await response.json()) as unknown;
   if (!Array.isArray(rows) || rows.length === 0) return null;
@@ -149,6 +153,7 @@ export async function readIngredientDeskFromDatabase(): Promise<IngredientDeskSt
     ingredientProfiles: row.ingredient_profiles,
     extraIngredients: row.extra_ingredients,
     confirmedIngredients: row.confirmed_ingredients,
+    recipes: row.recipes,
   });
 }
 
@@ -157,25 +162,47 @@ export function ingredientRecordCount(state: IngredientDeskState): number {
     + Object.keys(state.catalogueCosts).length
     + Object.keys(state.ingredientProfiles).length
     + state.extraIngredients.length
-    + Object.keys(state.confirmedIngredients).length;
+    + Object.keys(state.confirmedIngredients).length
+    + state.recipes.length;
 }
 
-export async function saveIngredientDeskToDatabase(state: IngredientDeskState): Promise<DatabaseWrite> {
+function deskRow(state: IngredientDeskState, includeRecipes: boolean): Record<string, unknown> {
+  const row: Record<string, unknown> = {
+    id: "desk",
+    stock: state.stock,
+    catalogue_costs: state.catalogueCosts,
+    ingredient_profiles: state.ingredientProfiles,
+    extra_ingredients: state.extraIngredients,
+    confirmed_ingredients: state.confirmedIngredients,
+    updated_at: new Date().toISOString(),
+  };
+  if (includeRecipes) row.recipes = state.recipes;
+  return row;
+}
+
+async function writeIngredientRow(state: IngredientDeskState, includeRecipes: boolean): Promise<DatabaseWrite & { recipesStored: boolean }> {
   const response = await rest("ingredient_desk?on_conflict=id", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify({
-      id: "desk",
-      stock: state.stock,
-      catalogue_costs: state.catalogueCosts,
-      ingredient_profiles: state.ingredientProfiles,
-      extra_ingredients: state.extraIngredients,
-      confirmed_ingredients: state.confirmedIngredients,
-      updated_at: new Date().toISOString(),
-    }),
+    body: JSON.stringify(deskRow(state, includeRecipes)),
   });
-  if (!response?.ok) return { ok: false, saved: 0, error: await publicDatabaseError(response) };
-  return { ok: true, saved: ingredientRecordCount(state), error: "" };
+  if (!response?.ok) return { ok: false, saved: 0, error: await publicDatabaseError(response), recipesStored: false };
+  return { ok: true, saved: ingredientRecordCount(includeRecipes ? state : { ...state, recipes: [] }), error: "", recipesStored: includeRecipes };
+}
+
+export async function saveIngredientDeskToDatabase(state: IngredientDeskState): Promise<DatabaseWrite> {
+  const includeRecipes = state.recipes.length > 0;
+  const first = await writeIngredientRow(state, includeRecipes);
+  if (first.ok) return first;
+  const missingColumn = includeRecipes && /recipes/i.test(first.error) && /column|schema/i.test(first.error);
+  if (!missingColumn) return first;
+  const second = await writeIngredientRow(state, false);
+  if (!second.ok) return second;
+  return {
+    ok: false,
+    saved: second.saved,
+    error: "Menu items were not stored. The ingredient table has no recipes column.",
+  };
 }
 
 export function ingredientDatabaseHasEdits(state: IngredientDeskState | null): boolean {

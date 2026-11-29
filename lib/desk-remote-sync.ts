@@ -3,7 +3,6 @@
 import { corporateSubmissionsClient, replaceCorporateSubmissions } from "@/lib/corporate-submissions";
 import { noteDatabaseError, noteDatabaseMissing, noteDatabaseReady, noteDatabaseSave, noteDatabaseUnreachable, noteLocalSave, setDeskSaveStatus } from "@/lib/desk-save-status";
 import { ingredientDeskPayload, restoreIngredientDeskIfEmpty } from "@/lib/ingredient-desk-sync";
-import { ingredientDeskHasEdits } from "@/lib/ingredient-desk-state";
 import { orderMarksClient, replaceOrderMarks } from "@/lib/corporate-order-marks";
 import { currentSupplierItems, replaceSupplierItems } from "@/lib/supplier-store";
 
@@ -14,9 +13,9 @@ function remember(where: string | undefined, configured: boolean | undefined, er
   else noteLocalSave();
 }
 
-async function responseBody(response: Response): Promise<{ where?: string; configured?: boolean; error?: string; saved?: number; marks?: number; submissions?: number }> {
+async function responseBody(response: Response): Promise<{ where?: string; configured?: boolean; error?: string; saved?: number; marks?: number; submissions?: number; stock?: number; prices?: number; profiles?: number; extras?: number; confirmed?: number; recipes?: number }> {
   try {
-    return await response.json() as { where?: string; configured?: boolean; error?: string; saved?: number; marks?: number; submissions?: number };
+    return await response.json() as { where?: string; configured?: boolean; error?: string; saved?: number; marks?: number; submissions?: number; stock?: number; prices?: number; profiles?: number; extras?: number; confirmed?: number; recipes?: number };
   } catch {
     return {};
   }
@@ -135,7 +134,7 @@ function counted(count: number, singular: string, plural: string): string {
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-async function pushOne(url: string, body: unknown): Promise<{ where: string; configured: boolean; error: string; saved: number; marks: number; submissions: number; status: number }> {
+async function pushOne(url: string, body: unknown): Promise<{ where: string; configured: boolean; error: string; saved: number; marks: number; submissions: number; status: number; stock: number; prices: number; profiles: number; extras: number; confirmed: number; recipes: number }> {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -149,8 +148,26 @@ async function pushOne(url: string, body: unknown): Promise<{ where: string; con
     saved: typeof payload.saved === "number" ? payload.saved : 0,
     marks: typeof payload.marks === "number" ? payload.marks : 0,
     submissions: typeof payload.submissions === "number" ? payload.submissions : 0,
+    stock: typeof payload.stock === "number" ? payload.stock : 0,
+    prices: typeof payload.prices === "number" ? payload.prices : 0,
+    profiles: typeof payload.profiles === "number" ? payload.profiles : 0,
+    extras: typeof payload.extras === "number" ? payload.extras : 0,
+    confirmed: typeof payload.confirmed === "number" ? payload.confirmed : 0,
+    recipes: typeof payload.recipes === "number" ? payload.recipes : 0,
     status: response.status,
   };
+}
+
+function ingredientLabel(result: { stock: number; prices: number; profiles: number; extras: number; confirmed: number; recipes: number; saved: number }): string {
+  const parts = [
+    result.stock > 0 ? counted(result.stock, "stock level", "stock levels") : "",
+    result.profiles > 0 ? counted(result.profiles, "ingredient", "ingredients") : "",
+    result.extras > 0 ? counted(result.extras, "added ingredient", "added ingredients") : "",
+    result.prices > 0 ? counted(result.prices, "price", "prices") : "",
+    result.confirmed > 0 ? counted(result.confirmed, "confirmation", "confirmations") : "",
+    result.recipes > 0 ? counted(result.recipes, "menu item", "menu items") : "",
+  ].filter(Boolean);
+  return parts.join(", ") || counted(result.saved, "ingredient line", "ingredient lines");
 }
 
 /** Sends the browser copies that already have records. An empty list is left untouched so it cannot wipe the database. */
@@ -159,16 +176,15 @@ export async function pushLocalDeskToSupabase() {
   const ingredients = ingredientDeskPayload();
   const marks = orderMarksClient();
   const submissions = corporateSubmissionsClient();
-  const hasIngredients = ingredientDeskHasEdits(ingredients);
   const markCount = Object.keys(marks).length;
-  if (suppliers.length === 0 && !hasIngredients && markCount === 0 && submissions.length === 0) {
-    noteDatabaseError("Nothing in this browser to push.");
-    return;
-  }
   setBusyMessage();
   try {
     const status = await fetch("/api/desk-status");
-    const statusBody = status.ok ? await status.json() as { configured?: boolean } : { configured: false };
+    const statusBody = status.ok ? await status.json() as { configured?: boolean; writer?: string } : { configured: false, writer: "missing" };
+    if (statusBody.writer === "publishable") {
+      noteDatabaseError("The server is holding a publishable key, so nothing was written. Nothing was pushed.");
+      return;
+    }
     if (statusBody.configured !== true) {
       noteDatabaseError("The database is not configured. Nothing was pushed.");
       return;
@@ -181,12 +197,13 @@ export async function pushLocalDeskToSupabase() {
         errors.push("The database is not configured. Nothing was pushed.");
         return false;
       }
+      if (result.saved > 0 && result.where === "database") {
+        total += result.saved;
+        parts.push(label);
+      }
       if (result.status >= 400 || result.where !== "database" || result.error || result.saved < 1) {
         errors.push(result.error || `The server returned HTTP ${result.status}. ${label} were not stored.`);
-        return true;
       }
-      total += result.saved;
-      parts.push(label);
       return true;
     };
     if (suppliers.length > 0) {
@@ -196,12 +213,10 @@ export async function pushLocalDeskToSupabase() {
         return;
       }
     }
-    if (hasIngredients) {
-      const result = await pushOne("/api/ingredient-desk", ingredients);
-      if (!take(counted(result.saved, "ingredient line", "ingredient lines"), result)) {
-        noteDatabaseError("The database is not configured. Nothing was pushed.");
-        return;
-      }
+    const ingredientResult = await pushOne("/api/ingredient-desk", ingredients);
+    if (!take(ingredientLabel(ingredientResult), ingredientResult)) {
+      noteDatabaseError("The database is not configured. Nothing was pushed.");
+      return;
     }
     if (markCount > 0 || submissions.length > 0) {
       const result = await pushOne("/api/corporate-desk", { marks, submissions, replaceEmpty: false });
@@ -235,5 +250,5 @@ export async function pushLocalDeskToSupabase() {
 }
 
 function setBusyMessage() {
-  noteDatabaseError("Pushing the saved browser records.");
+  noteDatabaseError("Pushing items, ingredients, stock, and desk records.");
 }

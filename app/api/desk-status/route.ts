@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { supabaseBrowserReady } from "@/lib/supabase/browser";
-import { supabaseServerConfigured } from "@/lib/supabase/server";
+import { supabaseServerConfigured, supabaseWriter } from "@/lib/supabase/server";
 
 const headers = { "Cache-Control": "no-store" };
 
@@ -10,6 +10,7 @@ export async function GET() {
     {
       configured: supabaseServerConfigured(),
       publicClient: supabaseBrowserReady(),
+      writer: supabaseWriter(),
     },
     { headers },
   );

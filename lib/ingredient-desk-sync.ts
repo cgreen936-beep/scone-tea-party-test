@@ -18,6 +18,7 @@ export function ingredientDeskPayload(): IngredientDeskState {
     ingredientProfiles: edits.ingredientProfiles,
     extraIngredients: edits.extraIngredients,
     confirmedIngredients: edits.confirmedIngredients ?? {},
+    recipes: edits.recipes ?? [],
   };
 }
 
@@ -32,6 +33,7 @@ function browserHasIngredientEdits(): boolean {
       ingredientProfiles: {},
       extraIngredients: [],
       confirmedIngredients: {},
+      recipes: [],
     });
   } catch {
     return false;
@@ -46,6 +48,7 @@ export function applyIngredientDeskState(state: IngredientDeskState) {
     ingredientProfiles: state.ingredientProfiles,
     extraIngredients: state.extraIngredients,
     confirmedIngredients: state.confirmedIngredients,
+    recipes: state.recipes.length > 0 ? state.recipes : edits.recipes,
   }));
 }
 
