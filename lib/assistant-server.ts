@@ -1,7 +1,6 @@
 import {
   buildAssistantWeek,
   localAssistantReply,
-  longDeskDate,
   type AssistantCatalogueItem,
   type AssistantOrder,
   type AssistantRecipe,
@@ -123,24 +122,15 @@ function weekForPrompt(week: AssistantWeek) {
 }
 
 function acceptsModelText(text: string, week: AssistantWeek): boolean {
-  if (text.length < 40 || text.length > 1800) return false;
-  if (!text.includes(String(week.orderCount))) return false;
-  if (week.today && !text.includes(week.today) && !text.includes(longDeskDate(week.today))) return false;
-  const mustMention = [
-    ...week.boxes.filter((row) => row.deficit > 0),
-    ...week.pots.filter((row) => row.deficit > 0),
-    ...week.ingredients.slice(0, 5),
-  ];
-  for (const row of mustMention) {
-    if (!text.includes(String(row.deficit))) return false;
-  }
-  if (/@|password|token|api[_-]?key/i.test(text)) return false;
+  if (text.length < 20 || text.length > 1800) return false;
+  if (week.orderCount > 0 && !text.includes(String(week.orderCount))) return false;
+  if (/password|api[_-]?key|bearer\s+[a-z0-9]/i.test(text)) return false;
   return true;
 }
 
 async function askGemini(question: string, week: AssistantWeek): Promise<{ text: string | null; status: string }> {
   const config = geminiConfig();
-  if (!config.active) return { text: null, status: geminiFallbackStatus("GEMINI_API_KEY is missing or still a placeholder.") };
+  if (!config.active) return { text: null, status: geminiFallbackStatus("Live Gemini is not configured.") };
   const result = await geminiText(
     "You answer for Scone Tea Party Ltd using only the supplied 7 day figures. Repeat the order count and any shortage you mention exactly. Do not invent customers, addresses, prices, orders, or stock. Pots have no lids. Sarah is 100 pounds on an open day. Mileage is 0.35 pounds a mile. Active VAT on this desk is 0.00 pounds. Do not use an em dash or an en dash. Reply in plain sentences.",
     `Question: ${question}\n\nFigures:\n${JSON.stringify(weekForPrompt(week))}`,

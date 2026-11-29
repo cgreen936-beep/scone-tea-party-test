@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
   buildAssistantWeek,
@@ -573,9 +573,13 @@ export function GuardianPanel({
       </button>
       {open ? (
         <div className="mt-3 space-y-3">
+          <p role="status" className="text-sm leading-6 text-[#6b3208]">Read only. This uses the warnings already on the desk. It does not call Gemini and it does not send anything to Wix.</p>
           {local.paragraphs.map((paragraph) => (
             <p key={paragraph} className="text-sm leading-6 text-[#5c5146]">{paragraph}</p>
           ))}
+          <ul className="list-disc space-y-1 pl-5 text-sm leading-6">
+            {local.points.map((point) => <li key={point}>{point}</li>)}
+          </ul>
           {GUARDIAN_GROUPS.map((group) => {
             const rows = warnings.filter((warning) => warning.category === group.id);
             const shown = openGroup === group.id;
@@ -669,7 +673,9 @@ export function AssistantPanel({
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("How many orders are in the next 7 days, and what stock is short?");
   const [busy, setBusy] = useState(false);
-  const [reply, setReply] = useState<{ source: "local" | "gemini"; geminiStatus: string; text: string; points: string[] } | null>(null);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const deskStamp = `${todayIso}|${orders.length}|${recipes.length}|${catalogue.length}|${Math.round(Object.values(stock).reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0))}`;
+  const [reply, setReply] = useState<{ stamp: string; source: "local" | "gemini"; geminiStatus: string; text: string; points: string[] } | null>(null);
   const payload = {
     todayIso,
     orders: assistantOrders(orders),
@@ -678,31 +684,62 @@ export function AssistantPanel({
     stock,
   };
   const local = localAssistantReply(buildAssistantWeek(payload), question);
-  const shown = reply ?? {
+  const idleStatus = configured === true
+    ? "Live Gemini is configured. Ask the desk when you want it to answer. The figures below are calculated here until then. Nothing is sent to Wix."
+    : configured === false
+      ? "Live Gemini is not configured. The 7 day figures below are calculated on this desk. Nothing is sent to Wix."
+      : "The 7 day figures below are calculated on this desk. Nothing is sent to Wix.";
+  const fresh = reply && reply.stamp === deskStamp ? reply : null;
+  const shown = fresh ?? {
     source: "local" as const,
-    geminiStatus: "Ask the desk to see whether live Gemini is active. The 7 day figures below are calculated here either way.",
+    geminiStatus: idleStatus,
     text: local.text,
     points: local.points,
   };
 
+  useEffect(() => {
+    if (!open) return;
+    let cancel = false;
+    void fetch("/api/assistant")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("status");
+        return await response.json() as { configured?: boolean };
+      })
+      .then((body) => {
+        if (!cancel) setConfigured(body.configured === true);
+      })
+      .catch(() => {
+        if (!cancel) setConfigured(false);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [open]);
+
   async function ask() {
     setBusy(true);
+    const missed = { stamp: deskStamp, source: "local" as const, geminiStatus: "The assistant could not be reached. The 7 day figures below are calculated on this desk. Nothing is sent to Wix.", text: local.text, points: local.points };
     try {
       const response = await fetch("/api/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question, ...payload }),
       });
+      if (!response.ok) {
+        setReply(missed);
+        return;
+      }
       const body = (await response.json()) as { source?: string; geminiStatus?: string; text?: string; points?: string[] };
       const points = Array.isArray(body.points) && body.points.every((point) => typeof point === "string") ? body.points : local.points;
       setReply({
+        stamp: deskStamp,
         source: body.source === "gemini" ? "gemini" : "local",
-        geminiStatus: typeof body.geminiStatus === "string" && body.geminiStatus.trim() ? body.geminiStatus : "The assistant did not report a Gemini status. The 7 day figures below are calculated on the desk.",
+        geminiStatus: typeof body.geminiStatus === "string" && body.geminiStatus.trim() ? body.geminiStatus : idleStatus,
         text: typeof body.text === "string" && body.text.trim() ? body.text : local.text,
         points,
       });
     } catch {
-      setReply({ source: "local", geminiStatus: "The assistant could not be reached. The 7 day figures below are calculated on the desk.", text: local.text, points: local.points });
+      setReply(missed);
     } finally {
       setBusy(false);
     }
@@ -736,7 +773,7 @@ export function AssistantPanel({
           <button type="button" className={secondaryClass} onClick={() => void ask()} disabled={busy}>
             {busy ? "Checking the desk" : "Ask the desk"}
           </button>
-          <p className="mt-3 text-sm font-semibold leading-6 text-[#5c5146]">{shown.geminiStatus}</p>
+          <p role="status" className={`mt-3 text-sm leading-6 ${shown.source === "gemini" ? "text-[#1f6b45]" : "text-[#6b3208]"}`}>{shown.geminiStatus}</p>
           <p className="mt-2 text-sm leading-6">{shown.text}</p>
           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-6">
             {shown.points.map((point) => <li key={point}>{point}</li>)}

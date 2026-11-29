@@ -46,16 +46,16 @@ export function geminiConfig(): GeminiConfig {
 export function geminiFallbackStatus(reason: string): string {
   const config = geminiConfig();
   if (!config.active) {
-    return "GEMINI_API_KEY is missing or still a placeholder. Live Gemini is off. The 7 day order, box, and pot figures are calculated on the desk.";
+    return "Live Gemini is not configured. The 7 day order, box, and pot figures are calculated on the desk. Nothing is sent to Wix.";
   }
   const modelNote = config.modelNote ? ` ${config.modelNote}` : "";
-  return `${reason}${modelNote} Live Gemini is off. The 7 day order, box, and pot figures are calculated on the desk.`;
+  return `${reason}${modelNote} The 7 day figures on the desk are shown instead. Nothing is sent to Wix.`;
 }
 
 export async function geminiText(system: string, prompt: string): Promise<GeminiResult> {
   const config = geminiConfig();
   if (!config.active) {
-    return { ok: false, text: "", status: geminiFallbackStatus("GEMINI_API_KEY is missing or still a placeholder.") };
+    return { ok: false, text: "", status: geminiFallbackStatus("Live Gemini is not configured.") };
   }
   try {
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent`, {

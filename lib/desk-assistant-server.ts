@@ -49,7 +49,7 @@ export async function runDeskAssistant(body: unknown): Promise<{ source: "local"
     return {
       source: "local",
       gemini: "fallback",
-      geminiStatus: "Guardian checks stay on the desk figures and do not call Gemini.",
+      geminiStatus: "Read only. Guardian checks stay on the desk figures. They do not call Gemini and they do not send anything to Wix.",
       text: local.paragraphs.join(" "),
       points: local.points,
     };

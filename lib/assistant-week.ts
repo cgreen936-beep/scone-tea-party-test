@@ -243,14 +243,22 @@ export function localAssistantReply(week: AssistantWeek, question: string): { te
   if (/\bpot/.test(asked)) focus = potSentence;
   else if (/\bbox/.test(asked)) focus = boxSentence;
   else if (/ingredient|stock|short/.test(asked)) focus = `${ingredientSentence} ${boxSentence} ${potSentence}`;
-  const hidden = Math.max(0, week.ingredientShortfallCount - week.ingredients.length);
+  const shortBoxes = week.boxes.filter((row) => row.deficit > 0);
+  const shortPots = week.pots.filter((row) => row.deficit > 0);
+  const topIngredients = week.ingredients.slice(0, 8);
+  const hidden = Math.max(0, week.ingredientShortfallCount - topIngredients.length);
   const points = [
-    ...week.orders.map((order) => `${longDeskDate(order.deliveryDate)}, ${order.deliveryWindow}, ${order.fulfillment}, ${amountText(order.itemCount)} items, ${order.id}.`),
-    ...week.boxes.map(rowPoint),
-    ...week.pots.map(rowPoint),
-    ...week.ingredients.map(rowPoint),
+    ...week.orders.map((order) => {
+      const count = amountText(order.itemCount);
+      return `${longDeskDate(order.deliveryDate)}, ${order.deliveryWindow}, ${order.fulfillment}, ${count} ${count === "1" ? "item" : "items"}, ${order.id}.`;
+    }),
+    ...shortBoxes.map(rowPoint),
+    ...shortPots.map(rowPoint),
+    ...topIngredients.map(rowPoint),
   ];
-  if (hidden > 0) points.push(`${hidden} more ingredient lines are short.`);
+  if (shortBoxes.length === 0) points.push("No Cups Direct box size is short in these 7 days.");
+  if (shortPots.length === 0) points.push("No pot size is short in these 7 days.");
+  if (hidden > 0) points.push(`${hidden} more ingredient lines are short. The shopping list has the full set.`);
   if (points.length === 0) points.push("No orders are booked in the next 7 days.");
   return { text: `${orderSentence} ${focus}`, points };
 }
