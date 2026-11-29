@@ -1,6 +1,6 @@
 "use client";
 
-import { noteDatabaseSave, noteLocalSave } from "@/lib/desk-save-status";
+import { noteDatabaseSave, noteDatabaseUnreachable, noteLocalSave } from "@/lib/desk-save-status";
 import { getDeskEdits, updateDeskEdits } from "@/lib/desk-persistence";
 import {
   ingredientDeskHasEdits,
@@ -49,8 +49,9 @@ export function applyIngredientDeskState(state: IngredientDeskState) {
   }));
 }
 
-function rememberWhere(where: string | undefined) {
+function rememberWhere(where: string | undefined, configured: boolean | undefined) {
   if (where === "database") noteDatabaseSave();
+  else if (configured) noteDatabaseUnreachable();
   else noteLocalSave();
 }
 
@@ -66,8 +67,8 @@ export async function syncIngredientDesk(): Promise<"database" | "file" | "memor
       noteLocalSave();
       return "browser";
     }
-    const body = (await response.json()) as { where?: string };
-    rememberWhere(body.where);
+    const body = (await response.json()) as { where?: string; configured?: boolean };
+    rememberWhere(body.where, body.configured);
     if (body.where === "database" || body.where === "file" || body.where === "memory") return body.where;
     return "memory";
   } catch {
@@ -82,20 +83,24 @@ export function ingredientSaveNote(where: "file" | "memory" | "browser", name: s
 }
 
 /** Keeps a saved file when this browser has no ingredient edits yet. Does not replace a browser copy. */
-export async function restoreIngredientDeskIfEmpty(): Promise<boolean> {
+export async function restoreIngredientDeskIfEmpty(): Promise<"loaded" | "ready" | "missing"> {
   if (browserHasIngredientEdits()) {
-    await syncIngredientDesk();
-    return false;
+    const where = await syncIngredientDesk();
+    return where === "database" ? "ready" : "missing";
   }
   try {
     const response = await fetch("/api/ingredient-desk");
-    if (!response.ok) return false;
-    const body = (await response.json()) as { state?: unknown; where?: string };
+    if (!response.ok) return "missing";
+    const body = (await response.json()) as { state?: unknown; where?: string; database?: string };
+    const reachable = body.where === "database" || body.database === "ok";
     const state = parseIngredientDeskState(body.state);
-    if (!state || !ingredientDeskHasEdits(state)) return false;
-    applyIngredientDeskState(state);
-    return body.where === "database";
+    if (state && ingredientDeskHasEdits(state)) {
+      applyIngredientDeskState(state);
+      if (body.where === "database") return "loaded";
+      return reachable ? "ready" : "missing";
+    }
+    return reachable ? "ready" : "missing";
   } catch {
-    return false;
+    return "missing";
   }
 }

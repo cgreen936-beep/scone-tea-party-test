@@ -6,10 +6,11 @@ const headers = { "Cache-Control": "no-store" };
 
 export async function GET() {
   await connection();
-  if (!supabaseServerConfigured()) return Response.json({ items: [], where: "local" }, { headers });
+  const configured = supabaseServerConfigured();
+  if (!configured) return Response.json({ items: [], where: "local", configured: false }, { headers });
   const items = await readSuppliersFromDatabase();
-  if (!items) return Response.json({ items: [], where: "local" }, { headers });
-  return Response.json({ items, where: "database" }, { headers });
+  if (!items) return Response.json({ items: [], where: "local", configured: true }, { headers });
+  return Response.json({ items, where: "database", configured: true }, { headers });
 }
 
 export async function POST(request: Request) {
@@ -22,7 +23,8 @@ export async function POST(request: Request) {
   }
   const items = parseSupplierRows((body as { items?: unknown })?.items ?? body);
   if (!items) return Response.json({ error: "Expected supplier items with an id, name, and cost." }, { status: 400, headers });
-  if (!supabaseServerConfigured()) return Response.json({ items, where: "local" }, { headers });
+  const configured = supabaseServerConfigured();
+  if (!configured) return Response.json({ items, where: "local", configured: false }, { headers });
   const saved = await saveSuppliersToDatabase(items);
-  return Response.json({ items, where: saved ? "database" : "local" }, { headers });
+  return Response.json({ items, where: saved ? "database" : "local", configured: true }, { headers });
 }

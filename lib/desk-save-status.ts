@@ -37,6 +37,10 @@ export function noteDatabaseMissing() {
   setDeskSaveStatus("The database is not configured. Changes stay in this browser.", "local");
 }
 
+export function noteDatabaseUnreachable() {
+  setDeskSaveStatus("The database could not be reached. This copy stays in this browser.", "local");
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);

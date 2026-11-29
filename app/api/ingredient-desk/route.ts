@@ -9,10 +9,17 @@ export async function GET() {
   await connection();
   if (supabaseServerConfigured()) {
     const remote = await readIngredientDeskFromDatabase();
-    if (ingredientDatabaseHasEdits(remote)) return Response.json({ state: remote, where: "database" }, { headers });
+    if (remote && ingredientDatabaseHasEdits(remote)) {
+      return Response.json({ state: remote, where: "database", configured: true, database: "ok" }, { headers });
+    }
+    if (remote) {
+      const saved = await readIngredientDeskFile();
+      if (saved.where === "empty") return Response.json({ state: remote, where: "database", configured: true, database: "ok" }, { headers });
+      return Response.json({ ...saved, configured: true, database: "ok" }, { headers });
+    }
   }
   const saved = await readIngredientDeskFile();
-  return Response.json(saved, { headers });
+  return Response.json({ ...saved, configured: supabaseServerConfigured(), database: "off" }, { headers });
 }
 
 export async function POST(request: Request) {
@@ -25,8 +32,9 @@ export async function POST(request: Request) {
   }
   const saved = await saveIngredientDeskFile(body);
   if (!saved) return Response.json({ error: "Expected ingredient stock, prices, and confirmation flags." }, { status: 400, headers });
-  if (supabaseServerConfigured() && await saveIngredientDeskToDatabase(saved.state)) {
-    return Response.json({ state: saved.state, where: "database" }, { headers });
+  const configured = supabaseServerConfigured();
+  if (configured && await saveIngredientDeskToDatabase(saved.state)) {
+    return Response.json({ state: saved.state, where: "database", configured: true }, { headers });
   }
-  return Response.json(saved, { headers });
+  return Response.json({ ...saved, configured }, { headers });
 }
