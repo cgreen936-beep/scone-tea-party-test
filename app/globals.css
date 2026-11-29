@@ -26,7 +26,8 @@ body {
 }
 
 .print-only,
-#invoice-print-holder {
+#invoice-print-holder,
+#week-print-holder {
   display: none;
 }
 
@@ -67,10 +68,70 @@ body {
     display: block !important;
   }
 
+  body[data-print="week"] > :not(#week-print-holder) {
+    display: none !important;
+  }
+
+  body[data-print="week"] #week-print-holder {
+    display: block !important;
+  }
+
+  body[data-print="week"] .week-print-page {
+    page: week-calendar;
+    break-after: page;
+    background: #fff;
+    color: #1a1a1a;
+  }
+
+  body[data-print="week"] .week-print-page:last-child {
+    break-after: auto;
+  }
+
+  body[data-print="week"] .week-print-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2mm;
+    align-items: start;
+    width: 100%;
+  }
+
+  body[data-print="week"] .week-print-day {
+    margin: 0 0 2mm;
+    padding-bottom: 1mm;
+    border-bottom: 1px solid #d9cbb8;
+    font-size: 11pt;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  body[data-print="week"] .week-order-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin: 0 0 2mm;
+    padding: 2mm;
+    border: 1px solid #d9cbb8;
+    border-radius: 1.5mm;
+    background: #fff;
+    color: #1a1a1a;
+    box-shadow: none;
+  }
+
+  body[data-print="week"] .week-print-empty {
+    margin: 0;
+    color: #5c5146;
+    font-size: 9pt;
+    text-align: center;
+  }
+
   body {
     background: #fff !important;
     color: #1a1a1a !important;
   }
+}
+
+@page week-calendar {
+  size: A4 landscape;
+  margin: 10mm;
 }
 
 @page {

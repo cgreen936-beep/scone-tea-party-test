@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import {
   buildAssistantWeek,
   localAssistantReply,
@@ -28,6 +29,181 @@ function orderSale(order: UnifiedOrder, menuPrices: Map<string, number>): number
   }, 0) * 100) / 100;
 }
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const PRINT_CARDS_PER_COLUMN = 4;
+
+function visibleOrders(orders: UnifiedOrder[], warned: Set<string>, query: string, warningsOnly: boolean): UnifiedOrder[] {
+  const needle = query.trim().toLowerCase();
+  return orders.filter((order) => {
+    if (warningsOnly && !warned.has(order.id)) return false;
+    if (!needle) return true;
+    const haystack = `${order.id} ${order.deliveryDate} ${order.deliveryWindow} ${order.contactName} ${order.lineItems.map((line) => line.name).join(" ")}`.toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+function dayHeading(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const utc = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return `${String(utc.getUTCDate()).padStart(2, "0")} ${WEEKDAYS[utc.getUTCDay()]}`;
+}
+
+function clockLabel(value: string): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!match) return value.trim();
+  const hour = Number(match[1]);
+  if (!Number.isFinite(hour)) return value.trim();
+  const suffix = hour >= 12 ? "PM" : "AM";
+  const hour12 = hour % 12 || 12;
+  return `${hour12}:${match[2]} ${suffix}`;
+}
+
+function windowLabel(value: string): string {
+  const parts = value.split(/\s*-\s*/).map((part) => part.trim()).filter(Boolean);
+  if (parts.length === 2) return `${clockLabel(parts[0])} - ${clockLabel(parts[1])}`;
+  return value.trim() || "No time slot";
+}
+
+function fulfillmentLabel(order: UnifiedOrder): string {
+  return order.fulfillment === "COLLECTION" ? "Pickup" : "Delivery";
+}
+
+function customerName(order: UnifiedOrder): string {
+  return order.contactName.trim() || order.companyName?.trim() || "Customer";
+}
+
+function OrderCardBody({ order, menuPrices, warned }: { order: UnifiedOrder; menuPrices: Map<string, number>; warned: Set<string> }) {
+  const warning = warned.has(order.id);
+  return (
+    <>
+      <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${warning ? "bg-[#fff4e5] text-[#8a4b12]" : "bg-[#e5f4ea] text-[#1f6b45]"}`}>
+        {warning ? "Warning" : "Accepted"}
+      </span>
+      <p className="mt-1 text-sm font-bold text-[#2c241c]">{customerName(order)}</p>
+      <p className="text-xs text-[#5c5146]">{fulfillmentLabel(order)}</p>
+      <p className="text-xs text-[#2c241c]">{windowLabel(order.deliveryWindow)}</p>
+      <p className="text-sm font-semibold text-[#2c241c]">{`£${orderSale(order, menuPrices).toFixed(2)}`}</p>
+    </>
+  );
+}
+
+function WeekCalendar({
+  todayIso,
+  orders,
+  menuPrices,
+  warned,
+  query,
+  warningsOnly,
+  onOpenOrder,
+}: {
+  todayIso: string;
+  orders: UnifiedOrder[];
+  menuPrices: Map<string, number>;
+  warned: Set<string>;
+  query: string;
+  warningsOnly: boolean;
+  onOpenOrder: (order: UnifiedOrder) => void;
+}) {
+  const [printing, setPrinting] = useState(false);
+  const visible = visibleOrders(orders, warned, query, warningsOnly);
+  const total = Math.round(visible.reduce((sum, order) => sum + orderSale(order, menuPrices), 0) * 100) / 100;
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const iso = todayIso ? addIsoDays(todayIso, index) : "";
+    const rows = visible
+      .filter((order) => order.deliveryDate === iso)
+      .sort((left, right) => left.deliveryWindow.localeCompare(right.deliveryWindow) || left.id.localeCompare(right.id));
+    return { iso, heading: iso ? dayHeading(iso) : "", orders: rows };
+  });
+  const pageCount = Math.max(1, Math.ceil(Math.max(0, ...days.map((day) => day.orders.length)) / PRINT_CARDS_PER_COLUMN));
+  const pages = Array.from({ length: todayIso ? pageCount : 0 }, (_, page) =>
+    days.map((day) => ({
+      ...day,
+      orders: day.orders.slice(page * PRINT_CARDS_PER_COLUMN, (page + 1) * PRINT_CARDS_PER_COLUMN),
+      showEmpty: page === 0 && day.orders.length === 0,
+    })),
+  );
+
+  function printWeek() {
+    flushSync(() => setPrinting(true));
+    document.body.dataset.print = "week";
+    const clear = () => {
+      delete document.body.dataset.print;
+      setPrinting(false);
+      window.removeEventListener("afterprint", clear);
+    };
+    window.addEventListener("afterprint", clear);
+    window.print();
+  }
+
+  return (
+    <section className="rounded-lg border border-[#e4d5c3] bg-white p-4" aria-label="Next 7 days">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <h3 className="text-lg font-semibold">Next 7 days</h3>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-[#5c5146]">{`${visible.length} orders, sales £${total.toFixed(2)}`}</p>
+          <button type="button" className={secondaryClass} onClick={printWeek}>Print / PDF (A4)</button>
+        </div>
+      </div>
+      <p className="mt-1 text-sm text-[#5c5146]">Today through the next 6 days.</p>
+      {todayIso ? (
+        <div className="mt-3 overflow-x-auto">
+          <div className="grid grid-cols-7 gap-2" style={{ minWidth: "64rem" }}>
+            {days.map((day) => (
+              <div key={day.iso} className="min-w-0 rounded-md bg-[#f6f1e8] p-2">
+                <p className="mb-2 text-center text-sm font-semibold">{day.heading}</p>
+                {day.orders.length === 0 ? <p className="px-1 py-6 text-center text-xs text-[#5c5146]">No orders</p> : null}
+                <div className="space-y-2">
+                  {day.orders.map((order) => (
+                    <button
+                      key={order.id}
+                      type="button"
+                      className="week-order-card w-full rounded-md border border-[#e4d5c3] bg-white p-2 text-left shadow-sm hover:border-[#7d3044]"
+                      onClick={() => onOpenOrder(order)}
+                    >
+                      <OrderCardBody order={order} menuPrices={menuPrices} warned={warned} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <p className="mt-3 text-sm text-[#5c5146]">No bookings in this view.</p>
+      )}
+      {printing && typeof document !== "undefined"
+        ? createPortal(
+          <div id="week-print-holder">
+            {pages.map((page, index) => (
+              <section className="week-print-page" key={`week-page-${index}`}>
+                <h2 style={{ margin: "0 0 1mm", fontSize: "16pt" }}>Snapshot / Overview</h2>
+                <p style={{ margin: "0 0 4mm", fontSize: "11pt" }}>
+                  {pages.length > 1 ? `Next 7 days, page ${index + 1} of ${pages.length}` : "Next 7 days"}
+                </p>
+                <div className="week-print-grid">
+                  {page.map((day) => (
+                    <div key={day.iso}>
+                      <p className="week-print-day">{day.heading}</p>
+                      {day.orders.map((order) => (
+                        <div key={order.id} className="week-order-card">
+                          <OrderCardBody order={order} menuPrices={menuPrices} warned={warned} />
+                        </div>
+                      ))}
+                      {day.showEmpty ? <p className="week-print-empty">No orders</p> : null}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>,
+          document.body,
+        )
+        : null}
+    </section>
+  );
+}
+
 function BookingBand({
   title,
   detail,
@@ -53,12 +229,7 @@ function BookingBand({
 }) {
   const [open, setOpen] = useState(!collapsed);
   const needle = query.trim().toLowerCase();
-  const visible = orders.filter((order) => {
-    if (warningsOnly && !warned.has(order.id)) return false;
-    if (!needle) return true;
-    const haystack = `${order.id} ${order.deliveryDate} ${order.deliveryWindow} ${order.lineItems.map((line) => line.name).join(" ")}`.toLowerCase();
-    return haystack.includes(needle);
-  });
+  const visible = visibleOrders(orders, warned, query, warningsOnly);
   const total = Math.round(visible.reduce((sum, order) => sum + orderSale(order, menuPrices), 0) * 100) / 100;
   const byDate = new Map<string, UnifiedOrder[]>();
   for (const order of visible) {
@@ -154,11 +325,11 @@ export function DashboardHome({
   const next7 = future.filter((order) => order.deliveryDate <= weekEnd);
   const next30 = future.filter((order) => order.deliveryDate <= monthEnd);
   return (
-    <section className="mt-6 space-y-4" aria-label="Future bookings">
+    <section className="mt-6 space-y-4" aria-label="Snapshot / Overview">
       <div>
-        <h2 className="text-xl font-semibold">Future bookings</h2>
+        <h2 className="text-xl font-semibold">Snapshot / Overview</h2>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-          Next 7 days stays open. Next 30 days and all future bookings open when the heading is clicked. Open an order to put that day on the schedule so its ingredients propagate. A date with a warning is shown in red, and the warning link beside it opens the warnings list.
+          Next 7 days stays open. Next 30 days and all future bookings open when the heading is clicked. Open an order to put that day on the schedule so its ingredients propagate. On the longer lists, a date with a warning is shown in red, and the warning link beside it opens the warnings list.
         </p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -176,7 +347,7 @@ export function DashboardHome({
           Show only warnings
         </label>
       </div>
-      <BookingBand title="Next 7 days" detail="Today through the next 6 days." orders={next7} menuPrices={menuPrices} warned={warned} query={query} warningsOnly={warningsOnly} onOpenOrder={onOpenOrder} onOpenWarning={() => onOpen("warnings")} />
+      <WeekCalendar todayIso={todayIso} orders={next7} menuPrices={menuPrices} warned={warned} query={query} warningsOnly={warningsOnly} onOpenOrder={onOpenOrder} />
       <BookingBand title="Next 30 days" detail="Today through the next 29 days. This includes the next 7 days." orders={next30} menuPrices={menuPrices} warned={warned} query={query} warningsOnly={warningsOnly} collapsed onOpenOrder={onOpenOrder} onOpenWarning={() => onOpen("warnings")} />
       <BookingBand title="All future bookings" detail="Every booking from today onward, including the next 7 and 30 days." orders={future} menuPrices={menuPrices} warned={warned} query={query} warningsOnly={warningsOnly} collapsed onOpenOrder={onOpenOrder} onOpenWarning={() => onOpen("warnings")} />
       <button

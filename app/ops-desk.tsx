@@ -204,7 +204,7 @@ interface CorporateForm {
 }
 
 const STAFF_LINKS: Array<{ id: TabId; label: string }> = [
-  { id: "home", label: "Future bookings" },
+  { id: "home", label: "Snapshot / Overview" },
   { id: "portal", label: "Create an order" },
   { id: "schedule", label: "Schedules and deliveries" },
   { id: "warnings", label: "Warnings" },
