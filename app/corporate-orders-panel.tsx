@@ -5,7 +5,8 @@ import type { CorporateAccount, HistoricalCorporateOrder } from "@/lib/corporate
 import type { CorporateSubmission } from "@/lib/corporate-submissions";
 import { SESSION_TODAY } from "@/lib/corporate-accounts";
 import { companyKey } from "@/lib/client-places";
-import { buildCorporateDeskOrders, wixCommitLabel, wixCommitState, type DeskCorporateOrder } from "@/lib/corporate-order-desk";
+import { buildCorporateDeskOrders, matchesCorporateFilter, matchesInvoiceSearch, wixCommitLabel, wixCommitState, type DeskCorporateOrder } from "@/lib/corporate-order-desk";
+import { useClientPlaces } from "@/lib/client-places-store";
 import { issueOrderMark, setOrderPayment, useOrderMarks } from "@/lib/corporate-order-marks";
 import { deskOrderToInvoice } from "@/lib/invoice-view";
 import { downloadDocumentPdf } from "@/lib/invoice-pdf";
@@ -57,12 +58,7 @@ const FILTERS: Array<{ id: OrderFilter; label: string }> = [
 ];
 
 function matchesFilter(row: DeskCorporateOrder, filter: OrderFilter): boolean {
-  if (filter === "pending") return row.pending;
-  if (filter === "unpaid") return row.payment !== "PAID";
-  if (filter === "overdue") return row.overdue;
-  if (filter === "reissued") return row.invoice === "reissued";
-  if (filter === "uncommitted") return wixCommitState(row.wixNote) === "uncommitted";
-  return true;
+  return matchesCorporateFilter(row, filter);
 }
 
 function companyRank(row: DeskCorporateOrder): number {
@@ -232,10 +228,12 @@ export default function CorporateOrdersPanel({
   const [actionNote, setActionNote] = useState("");
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [company, setCompany] = useState("all");
+  const [query, setQuery] = useState("");
   const [previewId, setPreviewId] = useState("");
+  const places = useClientPlaces();
   const rows = useMemo(
-    () => buildCorporateDeskOrders({ historical, orders, submissions, accounts, catalog, marks, today: SESSION_TODAY }),
-    [historical, orders, submissions, accounts, catalog, marks],
+    () => buildCorporateDeskOrders({ historical, orders, submissions, accounts, catalog, marks, places, today: SESSION_TODAY }),
+    [historical, orders, submissions, accounts, catalog, marks, places],
   );
   const companies = useMemo(() => {
     const names = new Map<string, string>();
@@ -246,7 +244,7 @@ export default function CorporateOrdersPanel({
     return [...names.entries()].sort((a, b) => a[1].localeCompare(b[1], "en-GB"));
   }, [rows]);
   const companyRows = rows.filter((row) => company === "all" || companyKey(row.companyName) === company);
-  const matched = companyRows.filter((row) => matchesFilter(row, filter));
+  const matched = companyRows.filter((row) => matchesFilter(row, filter) && matchesInvoiceSearch(row, query));
   const visible = company === "all"
     ? matched
     : [...matched].sort((a, b) => {
@@ -258,12 +256,12 @@ export default function CorporateOrdersPanel({
 
   function payment(row: DeskCorporateOrder) {
     const next = row.payment === "PAID" ? "UNPAID" : "PAID";
-    setOrderPayment(row.id, next);
+    setOrderPayment(row.id, next, next === "PAID" ? SESSION_TODAY : undefined);
     setActionNote(next === "PAID" ? `${row.id} is marked paid and leaves the unpaid and overdue lists.` : `${row.id} is marked unpaid.`);
   }
 
   function issue(row: DeskCorporateOrder) {
-    issueOrderMark(row.id, row.invoice, row.reissueCount, row.invoiceId, addDays(SESSION_TODAY, 30));
+    issueOrderMark(row.id, row.invoice, row.reissueCount, row.invoiceId, addDays(SESSION_TODAY, 30), SESSION_TODAY);
     setActionNote(
       row.invoice === "not-issued"
         ? `Invoice details issued for ${row.id}. Due ${shortDate(addDays(SESSION_TODAY, 30))}.`
@@ -275,7 +273,7 @@ export default function CorporateOrdersPanel({
     <section className="mt-6" aria-label="Corporate orders">
       <h2 className="text-xl font-semibold">Corporate orders</h2>
       <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-        Saved history, snapshot bookings, seed invoices, and portal submissions are listed newest first. Choose a status or a company and the matching orders appear underneath. With one company selected, unaccepted orders come first, then orders not pushed to Wix, then overdue orders, and the rest stay newest first. View invoice opens the same branded invoice used in Backend analytics, filled from this order, with print and close. Mark as paid and Mark as unpaid are saved in this browser. Commit to Wix stays grey until the order is confirmed, and it stays grey after a test-mode commit. Nothing is sent to the live Wix site. Unpaid invoices become overdue the day after the due date. The desk date for that check is {shortDate(SESSION_TODAY)}.
+        Corporate orders and the invoice book use the same saved records. Search matches company, invoice number, order reference, PO, amount, and status. With one company selected, unaccepted orders come first, then orders not pushed to Wix, then overdue orders, and the rest stay newest first. View invoice opens the branded invoice, with the saved address on Bill to and on Delivery or collection. Mark as paid and Mark as unpaid are saved in this browser. Nothing is sent to the live Wix site. Unpaid invoices become overdue the day after the due date. The desk date for that check is {shortDate(SESSION_TODAY)}.
       </p>
       {reviewNote ? (
         <p role="status" className="mt-3 rounded-md border border-[#b7d7c4] bg-[#f1faf4] px-3 py-2 text-sm text-[#1f6b45]">
@@ -306,6 +304,16 @@ export default function CorporateOrdersPanel({
             );
           })}
         </div>
+        <label className="block max-w-md text-sm">
+          <span className="mb-1 block font-medium">Search invoices and orders</span>
+          <input
+            className="w-full rounded-md border border-[#e4d5c3] bg-white px-3 py-2 text-sm text-[#2c241c]"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Company, invoice, order, PO, amount, or status"
+            aria-label="Search invoices and orders"
+          />
+        </label>
         <label className="block max-w-sm text-sm">
           <span className="mb-1 block font-medium">Company</span>
           <select

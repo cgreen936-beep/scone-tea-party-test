@@ -11,6 +11,8 @@ export interface OrderMark {
   invoiceId?: string;
   reissueCount?: number;
   dueDate?: string;
+  issueDate?: string;
+  paidDate?: string;
   wixNote?: string;
 }
 
@@ -27,6 +29,8 @@ function cleanMark(value: unknown): OrderMark | null {
   if (typeof row.invoiceId === "string" && row.invoiceId.trim()) mark.invoiceId = row.invoiceId.trim().slice(0, 40);
   if (typeof row.reissueCount === "number" && Number.isFinite(row.reissueCount)) mark.reissueCount = Math.max(0, Math.round(row.reissueCount));
   if (typeof row.dueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.dueDate)) mark.dueDate = row.dueDate;
+  if (typeof row.issueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.issueDate)) mark.issueDate = row.issueDate;
+  if (typeof row.paidDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.paidDate)) mark.paidDate = row.paidDate;
   if (typeof row.wixNote === "string" && row.wixNote.trim()) mark.wixNote = row.wixNote.trim().slice(0, 240);
   return Object.keys(mark).length > 0 ? mark : null;
 }
@@ -108,25 +112,34 @@ export function saveOrderMark(id: string, patch: OrderMark) {
   const key = id.trim();
   if (!key) return;
   const current = readStored();
-  write({ ...current, [key]: { ...current[key], ...patch } });
+  const merged: OrderMark = { ...current[key], ...patch };
+  if ("paidDate" in patch && !patch.paidDate) delete merged.paidDate;
+  if ("issueDate" in patch && !patch.issueDate) delete merged.issueDate;
+  write({ ...current, [key]: merged });
 }
 
 export function orderMarkFor(id: string): OrderMark | undefined {
   return readStored()[id.trim()];
 }
 
-export function setOrderPayment(id: string, payment: "PAID" | "UNPAID") {
-  saveOrderMark(id, { payment });
+export function setOrderPayment(id: string, payment: "PAID" | "UNPAID", paidDate?: string) {
+  saveOrderMark(id, {
+    payment,
+    paidDate: payment === "PAID" && paidDate && /^\d{4}-\d{2}-\d{2}$/.test(paidDate) ? paidDate : "",
+  });
 }
 
-export function issueOrderMark(id: string, currentInvoice: "not-issued" | "issued" | "reissued", currentCount: number, currentId: string, dueDate: string) {
+export function issueOrderMark(id: string, currentInvoice: "not-issued" | "issued" | "reissued", currentCount: number, currentId: string, dueDate: string, issueDate?: string) {
   const reissue = currentInvoice === "issued" || currentInvoice === "reissued";
   const count = reissue ? currentCount + 1 : 0;
-  saveOrderMark(id, {
+  const patch: OrderMark = {
     invoice: reissue ? "reissued" : "issued",
     invoiceId: currentId || `INV-${id}`.slice(0, 40),
     reissueCount: count,
     dueDate: /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : undefined,
+    issueDate: issueDate && /^\d{4}-\d{2}-\d{2}$/.test(issueDate) ? issueDate : undefined,
     payment: reissue ? "UNPAID" : undefined,
-  });
+  };
+  if (reissue) patch.paidDate = "";
+  saveOrderMark(id, patch);
 }

@@ -5,26 +5,34 @@ import { Mail } from "lucide-react";
 import {
   customerProfits,
   customersIn,
-  initialInvoices,
   invoiceMessage,
   mailtoHref,
-  markInvoicePaid,
   ordersForCustomer,
-  reissueInvoice,
   REISSUE_DUE,
   SESSION_TODAY,
   summariseAccounts,
   type CorporateInvoice,
-  type InvoiceStatus,
 } from "@/lib/corporate-accounts";
 import type { BakeSettings, CatalogueItem, EditableRecipe } from "@/lib/costing";
 import type { HistoricalCorporateOrder } from "@/lib/corporate-portal";
 import type { MenuItem, RecipeMatrixItem, UnifiedOrder } from "@/lib/mock-data";
 import { downloadDocumentPdf, downloadInvoicePdf } from "@/lib/invoice-pdf";
-import { bookInvoiceToDocument, orderToInvoice, summaryItemNames, type InvoiceDocumentModel } from "@/lib/invoice-view";
+import { deskOrderToInvoice, orderToInvoice, type InvoiceDocumentModel } from "@/lib/invoice-view";
 import { termsFor } from "@/lib/invoice-template-store";
 import { InvoiceDocument, InvoiceTemplateButton } from "@/app/invoice-document";
 import { useCompanyAccounts } from "@/lib/company-registry";
+import { useClientPlaces } from "@/lib/client-places-store";
+import { companyKey } from "@/lib/client-places";
+import { useCorporateSubmissions } from "@/lib/corporate-submissions";
+import { issueOrderMark, setOrderPayment, useOrderMarks } from "@/lib/corporate-order-marks";
+import {
+  buildCorporateDeskOrders,
+  invoiceBookLabel,
+  invoiceBookStatus,
+  matchesCorporateFilter,
+  matchesInvoiceSearch,
+  type DeskCorporateOrder,
+} from "@/lib/corporate-order-desk";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = [
@@ -75,12 +83,34 @@ const primaryClass =
 const secondaryClass =
   "inline-flex items-center justify-center gap-2 rounded-md border border-[#c4a574] bg-white px-3 py-2 text-sm font-semibold text-[#2c241c] hover:bg-[#faf6ef] disabled:cursor-not-allowed disabled:opacity-60";
 
-const STATUS_CLASS: Record<InvoiceStatus, string> = {
+const STATUS_CLASS: Record<string, string> = {
   ISSUED: "bg-[#fff1d6] text-[#8a4b12]",
   OVERDUE: "bg-[#fff1ef] text-[#8a2b2b]",
   PAID: "bg-[#e5f4ea] text-[#1f6b45]",
   REISSUED: "bg-[#f3e4ea] text-[#7d3044]",
+  NOT_ISSUED: "bg-[#efe7dc] text-[#5c5146]",
 };
+
+function rowAsInvoice(row: DeskCorporateOrder): CorporateInvoice {
+  const status = invoiceBookStatus(row);
+  return {
+    id: row.invoiceId || row.id,
+    companyName: row.companyName,
+    email: row.email,
+    issueDate: row.issueDate,
+    dueDate: row.dueDate || row.issueDate,
+    amount: row.total,
+    status: status === "NOT_ISSUED" ? "ISSUED" : status,
+    paidDate: row.paidDate || undefined,
+    reissueCount: row.reissueCount,
+    summary: row.invoiceNote,
+    lines: row.lines.map((line) => ({
+      description: [line.name, line.detail].filter(Boolean).join(", "),
+      quantity: line.quantity,
+      price: line.unitPrice,
+    })),
+  };
+}
 
 interface EmailDraft {
   invoiceId: string;
@@ -130,8 +160,9 @@ export default function CorporateAccountsPanel({
   pendingOrderId?: string | null;
   part?: "all" | "invoices" | "ledger";
 }) {
-  const [invoices, setInvoices] = useState<CorporateInvoice[]>(() => initialInvoices());
-  const [statusFilter, setStatusFilter] = useState<"ALL" | InvoiceStatus>("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ISSUED" | "OVERDUE" | "PAID" | "REISSUED">("ALL");
+  const [invoiceQuery, setInvoiceQuery] = useState("");
+  const [invoiceCompany, setInvoiceCompany] = useState("all");
   const [emailDraft, setEmailDraft] = useState<EmailDraft | null>(null);
   const [emailNotice, setEmailNotice] = useState("");
   const [emailLog, setEmailLog] = useState<EmailLogEntry[]>([]);
@@ -167,9 +198,37 @@ export default function CorporateAccountsPanel({
   const customerExact = customers.some((name) => name.toLowerCase() === customerQuery.trim().toLowerCase());
   const customerTotal = customerOrders.reduce((sum, order) => sum + order.total, 0);
   const customerSupply = customerOrders.reduce((sum, order) => sum + order.supplyCost, 0);
-  const visibleInvoices = invoices.filter((invoice) => statusFilter === "ALL" || invoice.status === statusFilter);
-  const rangeInvalid = Boolean(from && to && from > to);
   const accounts = useCompanyAccounts();
+  const marks = useOrderMarks();
+  const submissions = useCorporateSubmissions();
+  const places = useClientPlaces();
+  const invoiceRows = useMemo(
+    () => buildCorporateDeskOrders({
+      historical: historicalOrders,
+      orders,
+      submissions,
+      accounts,
+      catalog,
+      marks,
+      places,
+      today: SESSION_TODAY,
+    }),
+    [accounts, catalog, historicalOrders, marks, orders, places, submissions],
+  );
+  const invoiceCompanies = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const row of invoiceRows) {
+      const key = companyKey(row.companyName);
+      if (!names.has(key)) names.set(key, row.companyName);
+    }
+    return [...names.entries()].sort((a, b) => a[1].localeCompare(b[1], "en-GB"));
+  }, [invoiceRows]);
+  const invoiceCompanyRows = invoiceRows.filter((row) => invoiceCompany === "all" || companyKey(row.companyName) === invoiceCompany);
+  const visibleInvoices = invoiceCompanyRows.filter((row) => {
+    const filter = statusFilter === "ALL" ? "all" : statusFilter === "ISSUED" ? "issued" : statusFilter === "OVERDUE" ? "overdue" : statusFilter === "PAID" ? "paid" : "reissued";
+    return matchesCorporateFilter(row, filter) && matchesInvoiceSearch(row, invoiceQuery);
+  });
+  const rangeInvalid = Boolean(from && to && from > to);
   const templateCompanies = useMemo(() => {
     const names = new Set(accounts.map((account) => account.companyName));
     for (const order of orders) {
@@ -179,14 +238,13 @@ export default function CorporateAccountsPanel({
     return [...names].sort((left, right) => left.localeCompare(right, "en-GB"));
   }, [accounts, orders]);
 
-  function markPaid(id: string) {
-    setInvoices((current) => current.map((invoice) => (invoice.id === id ? markInvoicePaid(invoice, SESSION_TODAY) : invoice)));
+  function markPaid(row: DeskCorporateOrder) {
+    const next = row.payment === "PAID" ? "UNPAID" : "PAID";
+    setOrderPayment(row.id, next, next === "PAID" ? SESSION_TODAY : undefined);
   }
 
-  function reissue(id: string) {
-    setInvoices((current) =>
-      current.map((invoice) => (invoice.id === id ? reissueInvoice(invoice, SESSION_TODAY, REISSUE_DUE) : invoice)),
-    );
+  function reissue(row: DeskCorporateOrder) {
+    issueOrderMark(row.id, row.invoice, row.reissueCount, row.invoiceId, REISSUE_DUE, SESSION_TODAY);
   }
 
   useEffect(() => {
@@ -217,10 +275,10 @@ export default function CorporateAccountsPanel({
     setEmailNotice(`Saved ${entry.invoiceId} for ${entry.to} in this session. No message left this browser.`);
   }
 
-  const rangedInvoices = invoices.filter((invoice) => (!from || invoice.issueDate >= from) && (!to || invoice.issueDate <= to));
-  const billed = rangedInvoices.reduce((sum, invoice) => sum + invoice.amount, 0);
-  const paid = rangedInvoices.filter((invoice) => invoice.status === "PAID").reduce((sum, invoice) => sum + invoice.amount, 0);
-  const outstanding = rangedInvoices.filter((invoice) => invoice.status !== "PAID").reduce((sum, invoice) => sum + invoice.amount, 0);
+  const rangedInvoices = invoiceRows.filter((row) => (!from || row.issueDate >= from) && (!to || row.issueDate <= to));
+  const billed = rangedInvoices.reduce((sum, row) => sum + row.total, 0);
+  const paid = rangedInvoices.filter((row) => row.payment === "PAID").reduce((sum, row) => sum + row.total, 0);
+  const outstanding = rangedInvoices.filter((row) => row.payment !== "PAID").reduce((sum, row) => sum + row.total, 0);
 
   if (view === "summary") {
     return (
@@ -278,20 +336,44 @@ export default function CorporateAccountsPanel({
         <InvoiceTemplateButton companies={templateCompanies} />
         <h2 className="mt-4 text-xl font-semibold">Invoices (Issued & Overdue)</h2>
         <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-          Local invoice book for this browser session. Mark as paid, reissue, or open an email preview. Nothing is sent
-          to Wix.
+          This book uses the same corporate invoice records as Corporate orders. Paid, unpaid, overdue, reissued, and Wix states stay together in this browser. Nothing is sent to Wix.
         </p>
         <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Invoice status">
-          {(["ALL", "ISSUED", "OVERDUE", "PAID", "REISSUED"] as const).map((status) => (
-            <button
-              key={status}
-              type="button"
-              className={statusFilter === status ? primaryClass : secondaryClass}
-              onClick={() => setStatusFilter(status)}
-            >
-              {status === "ALL" ? "All" : status}
-            </button>
-          ))}
+          {(["ALL", "ISSUED", "OVERDUE", "PAID", "REISSUED"] as const).map((status) => {
+            const filter = status === "ALL" ? "all" : status === "ISSUED" ? "issued" : status === "OVERDUE" ? "overdue" : status === "PAID" ? "paid" : "reissued";
+            const count = invoiceCompanyRows.filter((row) => matchesCorporateFilter(row, filter) && matchesInvoiceSearch(row, invoiceQuery)).length;
+            return (
+              <button
+                key={status}
+                type="button"
+                className={statusFilter === status ? primaryClass : secondaryClass}
+                onClick={() => setStatusFilter(status)}
+              >
+                {status === "ALL" ? `All (${count})` : `${status} (${count})`}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+          <label className="block max-w-md flex-1 text-sm">
+            <span className="mb-1 block font-medium">Search invoices and orders</span>
+            <input
+              className={controlClass}
+              value={invoiceQuery}
+              onChange={(event) => setInvoiceQuery(event.target.value)}
+              placeholder="Company, invoice, order, PO, amount, or status"
+              aria-label="Search invoices and orders"
+            />
+          </label>
+          <label className="block max-w-sm text-sm">
+            <span className="mb-1 block font-medium">Company</span>
+            <select className={controlClass} value={invoiceCompany} onChange={(event) => setInvoiceCompany(event.target.value)}>
+              <option value="all">All companies</option>
+              {invoiceCompanies.map(([key, name]) => (
+                <option key={key} value={key}>{name}</option>
+              ))}
+            </select>
+          </label>
         </div>
         <div className="mt-4 overflow-x-auto rounded-lg border border-[#e4d5c3] bg-white">
           <table className="min-w-full text-left text-sm">
@@ -306,66 +388,66 @@ export default function CorporateAccountsPanel({
               </tr>
             </thead>
             <tbody>
-              {visibleInvoices.map((invoice) => (
-                <tr key={invoice.id} className="border-t border-[#eadfce] align-top">
+              {visibleInvoices.map((row) => {
+                const status = invoiceBookStatus(row);
+                return (
+                <tr key={row.id} className="border-t border-[#eadfce] align-top">
                   <td className="px-3 py-3">
-                    <p className="font-semibold">{invoice.id}</p>
-                    <p className="text-xs text-[#5c5146]">Issued {formatDate(invoice.issueDate)}</p>
-                    {invoice.reissueCount > 0 ? (
-                      <p className="text-xs text-[#5c5146]">Reissue {invoice.reissueCount}</p>
+                    <p className="font-semibold">{row.invoiceId || "Not issued yet"}</p>
+                    <p className="text-xs text-[#5c5146]">{row.id}</p>
+                    <p className="text-xs text-[#5c5146]">Issued {formatDate(row.issueDate)}</p>
+                    {row.reissueCount > 0 ? (
+                      <p className="text-xs text-[#5c5146]">Reissue {row.reissueCount}</p>
                     ) : null}
-                    {invoice.paidDate ? <p className="text-xs text-[#1f6b45]">Paid {formatDate(invoice.paidDate)}</p> : null}
+                    {row.paidDate ? <p className="text-xs text-[#1f6b45]">Paid {formatDate(row.paidDate)}</p> : null}
                   </td>
                   <td className="px-3 py-3">
-                    <p className="font-medium">{invoice.companyName}</p>
+                    <p className="font-medium">{row.companyName}</p>
                     <div className="max-w-xs text-xs leading-5 text-[#5c5146]">
-                      {invoice.lines.length > 0
-                        ? invoice.lines.map((line, index) => (
-                            <p key={`${invoice.id}-${index}`}>{`${line.quantity} × ${line.description} @ £${line.price.toFixed(2)}`}</p>
-                          ))
-                        : summaryItemNames(invoice.summary).map((item, index) => (
-                            <p key={`${invoice.id}-${index}`}>{item}</p>
-                          ))}
+                      {row.lines.map((line, index) => (
+                        <p key={`${row.id}-${index}`}>{`${line.quantity} x ${[line.name, line.detail].filter(Boolean).join(", ")} @ £${line.unitPrice.toFixed(2)}`}</p>
+                      ))}
                     </div>
                   </td>
-                  <td className="px-3 py-3 whitespace-nowrap">{formatDate(invoice.dueDate)}</td>
-                  <td className="px-3 py-3 font-semibold whitespace-nowrap">{gbp(invoice.amount)}</td>
+                  <td className="px-3 py-3 whitespace-nowrap">{row.dueDate ? formatDate(row.dueDate) : "Not issued"}</td>
+                  <td className="px-3 py-3 font-semibold whitespace-nowrap">{gbp(row.total)}</td>
                   <td className="px-3 py-3">
-                    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold tracking-wide ${STATUS_CLASS[invoice.status]}`}>
-                      {invoice.status}
+                    <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold tracking-wide ${STATUS_CLASS[status]}`}>
+                      {invoiceBookLabel(status)}
                     </span>
                   </td>
                   <td className="px-3 py-3">
                     <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className={secondaryClass}
-                        disabled={invoice.status === "PAID"}
-                        onClick={() => markPaid(invoice.id)}
-                      >
-                        Mark as paid
+                      <button type="button" className={secondaryClass} onClick={() => markPaid(row)}>
+                        {row.payment === "PAID" ? "Mark as unpaid" : "Mark as paid"}
                       </button>
-                      <button type="button" className={secondaryClass} onClick={() => reissue(invoice.id)}>
-                        Reissue
+                      <button type="button" className={secondaryClass} onClick={() => reissue(row)}>
+                        {row.invoice === "not-issued" ? "Issue invoice" : "Reissue"}
                       </button>
                       <button
                         type="button"
                         className={secondaryClass}
                         onClick={() => {
-                          setBookPreview(bookInvoiceToDocument(invoice));
+                          setBookPreview(deskOrderToInvoice(row));
                           window.setTimeout(() => document.getElementById("live-invoice")?.scrollIntoView({ block: "start" }), 50);
                         }}
                       >
                         View invoice
                       </button>
-                      <button type="button" className={secondaryClass} onClick={() => openEmail(invoice)}>
+                      <button type="button" className={secondaryClass} onClick={() => openEmail(rowAsInvoice(row))}>
                         <Mail aria-hidden="true" size={16} />
                         Send via email
                       </button>
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
+              {visibleInvoices.length === 0 ? (
+                <tr>
+                  <td className="px-3 py-4 text-[#5c5146]" colSpan={6}>No invoices match this search.</td>
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>

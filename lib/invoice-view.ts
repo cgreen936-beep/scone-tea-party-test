@@ -28,6 +28,8 @@ export interface InvoiceDocumentModel {
   issueDate: string;
   dueDate: string;
   lines: InvoiceLineView[];
+  /** Street, city, and postcode, or a collection note. Empty only when the record has no saved address. */
+  deliveryLines?: string[];
   /** Used when the saved invoice has one amount and the items are not priced individually. */
   statedTotal?: number;
   /** Shown on the branded sheet when the desk knows whether this invoice is paid. */
@@ -47,20 +49,28 @@ export function deskOrderToInvoice(row: DeskCorporateOrder): InvoiceDocumentMode
     quantity: line.quantity,
     price: line.unitPrice,
   }));
-  const billLines = [row.companyName, row.contactName, row.poReference ? `PO ${row.poReference}` : ""].filter(Boolean);
-  const issueDate = /^\d{4}-\d{2}-\d{2}$/.test(row.sortDate) ? row.sortDate : row.deliveryDate;
+  const issueDate = /^\d{4}-\d{2}-\d{2}$/.test(row.issueDate) ? row.issueDate : /^\d{4}-\d{2}-\d{2}$/.test(row.sortDate) ? row.sortDate : row.deliveryDate;
   const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(row.dueDate) ? row.dueDate : addIsoDays(issueDate, 14);
   const paid = row.payment === "PAID";
+  const billLines = [
+    row.companyName,
+    row.contactName,
+    row.email,
+    row.phone,
+    row.poReference ? `PO ${row.poReference}` : "",
+    ...row.billingLines,
+  ].map((line) => line.trim()).filter(Boolean);
   return {
     id: row.invoiceId || "Not issued yet",
     companyName: row.companyName,
     billLines: billLines.length > 0 ? billLines : [row.companyName || "Client"],
+    deliveryLines: row.deliveryLines.length > 0 ? row.deliveryLines : ["No saved address on this record."],
     issueDate,
     dueDate,
     lines: lines.length > 0 ? lines : [{ description: "Catering", quantity: 1, price: row.total }],
     statedTotal: row.total,
     amountDue: paid ? 0 : row.total,
-    paymentStatus: row.overdue ? "Overdue" : paid ? "Paid" : "Unpaid",
+    paymentStatus: row.overdue ? "Overdue" : paid ? "Paid" : row.paidDate ? "Paid" : "Unpaid",
   };
 }
 
@@ -102,13 +112,21 @@ export function orderToInvoice(order: UnifiedOrder, menuPrices: Map<string, numb
     const description = [line.name, variant, choices].filter(Boolean).join(", ");
     return { description: description || "Catering", quantity: line.quantity, price };
   });
-  const billLines = [order.companyName, order.contactName, order.contactEmail, order.contactPhone, order.deliveryAddress]
+  const flat = order.deliveryAddress?.trim() ?? "";
+  const collection = order.fulfillment === "COLLECTION" || /collection/i.test(flat);
+  const structured = [order.addressLine, order.city, order.postalCode].map((part) => part?.trim() ?? "").filter(Boolean);
+  const savedAddress = structured.length > 0 ? structured.join(", ") : flat && !/address not on the snapshot/i.test(flat) ? flat : "";
+  const billLines = [order.companyName, order.contactName, order.contactEmail, order.contactPhone, collection ? "" : savedAddress]
     .map((line) => line?.trim() ?? "")
     .filter(Boolean);
+  const deliveryLines = collection
+    ? [flat || "Collection"]
+    : [savedAddress || "No saved address on this record."];
   return {
     id: `INV-${order.id}`,
     companyName: order.companyName?.trim() || order.contactName,
     billLines: billLines.length > 0 ? billLines : [order.contactName],
+    deliveryLines,
     issueDate: order.deliveryDate,
     dueDate: addIsoDays(order.deliveryDate, 14),
     lines: lines.length > 0 ? lines : [{ description: "Catering", quantity: 1, price: 0 }],

@@ -70,8 +70,12 @@ export function InvoiceDocument({
         <div className="mt-8 grid gap-6 sm:grid-cols-2">
           <div>
             <p className="text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Bill to</p>
-            {model.billLines.map((line) => (
-              <p key={line} className="text-sm leading-6">{line}</p>
+            {model.billLines.map((line, index) => (
+              <p key={`bill-${index}`} className="text-sm leading-6">{line}</p>
+            ))}
+            <p className="mt-4 text-xs font-semibold tracking-wide text-[#5c5146] uppercase">Delivery or collection</p>
+            {(model.deliveryLines && model.deliveryLines.length > 0 ? model.deliveryLines : ["No saved address on this record."]).map((line, index) => (
+              <p key={`delivery-${index}`} className="text-sm leading-6">{line}</p>
             ))}
           </div>
           <dl className="text-sm leading-6 sm:text-right">
