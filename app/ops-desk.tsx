@@ -7,6 +7,7 @@ import { WarningsPanel } from "./warnings-panel";
 import CorporateAccountsPanel from "./corporate-accounts-panel";
 import CupsDirectBoxes from "./cups-direct-boxes";
 import MenuItemsPanel, { MenuTemplateEditor } from "./menu-items-panel";
+import SuggestedMenusPanel from "./suggested-menus-panel";
 import OverheadsPanel from "./overheads-panel";
 import StockAmend from "./stock-amend";
 import SupplierAdmin from "./supplier-admin";
@@ -64,6 +65,7 @@ import { shoppingLinkFor } from "@/lib/shopping-link";
 import { downloadShoppingListPdf } from "@/lib/shopping-list-pdf";
 import { settleUsedStock } from "@/lib/stock-settlement";
 import { useMenuTemplates } from "@/lib/menu-templates";
+import { syncSuggestedMenus, useSuggestedMenus } from "@/lib/suggested-menus-store";
 import { driverSuggestion, settleDayPeople } from "@/lib/day-labour";
 import { addExtraStaff, materializeExtraStaff, removeExtraStaff, setDriverOn, setExtraStaffOn, setSarahOpen, updateExtraStaff, useDayLabour } from "@/lib/day-labour-store";
 import ReceiptScanner, { captureReceipt } from "@/app/receipt-scanner";
@@ -116,6 +118,7 @@ type TabId =
   | "accounts"
   | "supplies"
   | "menu"
+  | "suggested-menus"
   | "templates"
   | "overheads"
   | "overview"
@@ -210,6 +213,7 @@ const STAFF_LINKS: Array<{ id: TabId; label: string }> = [
   { id: "warnings", label: "Warnings" },
   { id: "accounts", label: "Account overview" },
   { id: "menu", label: "Menu items" },
+  { id: "suggested-menus", label: "Suggested menus" },
   { id: "backend", label: "Backend analytics and modeling" },
 ];
 
@@ -236,6 +240,7 @@ const NAV_GROUPS: Array<{ id: string; label: string; items: Array<{ id: TabId; l
     label: "Items & ingredients",
     items: [
       { id: "menu", label: "Menu items, recipes & costs" },
+      { id: "suggested-menus", label: "Suggested menus" },
       { id: "ingredients", label: "Ingredients and stock and suppliers" },
       { id: "supplies", label: "Ingredients & suppliers" },
     ],
@@ -881,6 +886,7 @@ export default function OpsDesk({
     if (restoredIngredients.current) return;
     restoredIngredients.current = true;
     void import("@/lib/desk-remote-sync").then((mod) => mod.restoreSharedDesk());
+    void syncSuggestedMenus();
   }, []);
   const supplierOrders = useSupplierOrders();
   const [settleNote, setSettleNote] = useState("");
@@ -1024,6 +1030,7 @@ export default function OpsDesk({
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const menuTemplates = useMenuTemplates();
+  const suggestedMenus = useSuggestedMenus();
   const initialStart = coverage.start < WIX_SCHEDULE_FROM ? coverage.start : WIX_SCHEDULE_FROM;
   const initialEnd = coverage.end > scheduleUntil ? coverage.end : scheduleUntil;
   const seededRange = useSyncExternalStore(rememberUkRange, readUkRange, readUkRangeOnServer);
@@ -1510,10 +1517,15 @@ export default function OpsDesk({
     () => (session?.companyName ? recentPastOrders(session.companyName, historicalOrders) : []),
     [historicalOrders, session],
   );
-  const menuTiers = useMemo(
-    () => (session?.companyName ? buildMenuTiers(companyHistory, guestCount, catalog, menuTemplates) : null),
-    [catalog, companyHistory, guestCount, menuTemplates, session],
+  const companyMenuPlan = useMemo(
+    () => (session?.companyName ? buildMenuTiers(companyHistory, guestCount, catalog, menuTemplates, suggestedMenus, "corporate") : null),
+    [catalog, companyHistory, guestCount, menuTemplates, session, suggestedMenus],
   );
+  const normalMenuPlan = useMemo(
+    () => (session?.companyName ? null : buildMenuTiers([], guestCount, catalog, menuTemplates, suggestedMenus, "normal")),
+    [catalog, guestCount, menuTemplates, session, suggestedMenus],
+  );
+  const menuTiers = companyMenuPlan ?? (normalMenuPlan?.fromSuggested ? normalMenuPlan : null);
   const navGroups = session?.canAccessOpsTabs
     ? NAV_GROUPS
     : NAV_GROUPS.filter((group) => group.id === "corporate").map((group) => ({
@@ -1866,7 +1878,7 @@ export default function OpsDesk({
     saveSavedMenu({
       id: `${tier.id}-${guestCount}-${Date.now()}`,
       name,
-      tier: tier.id,
+      tier: tier.tier,
       covers: guestCount,
       lines: savedLines,
     });
@@ -2856,7 +2868,6 @@ export default function OpsDesk({
                 ) : null}
 
                 {session.companyName ? (
-                <>
                 <details className="mt-6 rounded-lg border border-[#e4d5c3] bg-white">
                   <summary className="cursor-pointer px-4 py-3 text-xl font-semibold">Past orders</summary>
                   <div className="px-4 pb-4">
@@ -2910,6 +2921,11 @@ export default function OpsDesk({
                   </div>
                   </div>
                 </details>
+                ) : (
+                  <p className="mt-4 text-sm leading-6 text-[#5c5146]">
+                    Company past orders stay on each company login. The menu below can still raise an invoice-later order.
+                  </p>
+                )}
 
                 {menuTiers ? (
                   <details className="mt-6 rounded-lg border border-[#e4d5c3] bg-[#fffaf3]">
@@ -2917,7 +2933,11 @@ export default function OpsDesk({
                     <div className="px-4 pb-4">
                     <p className="mt-1 text-sm font-semibold leading-6 text-[#7d3044]">{menuTiers.pastLabel}</p>
                     <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-                      {`${menuTiers.pastOrderCount} delivered orders from April onward set the per-person benchmark. The lines start from Sarah's ${menuTiers.suggestionSize}-person Basic, Standard, and Deluxe suggestions, then move toward this client's past orders when those orders consistently add items or order more.`}
+                      {menuTiers.fromSuggested
+                        ? session?.companyName
+                          ? "These lines come from saved suggested menus for corporate orders or both audiences. Repeating items from this client's delivered orders can raise the quantity. Checkout stays Invoice Later and is not sent to Wix."
+                          : "These lines come from saved suggested menus for normal orders or both audiences. Company past orders are not used. Checkout stays Invoice Later and is not sent to Wix."
+                        : `${menuTiers.pastOrderCount} delivered orders from April onward set the per-person benchmark. The lines start from Sarah's ${menuTiers.suggestionSize}-person Basic, Standard, and Deluxe suggestions, then move toward this client's past orders when those orders consistently add items or order more.`}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Headcount">
                       {[10, 20, 30, 50].map((count) => (
@@ -3037,12 +3057,6 @@ export default function OpsDesk({
                     </div>
                   </details>
                 ) : null}
-                </>
-                ) : (
-                  <p className="mt-4 text-sm leading-6 text-[#5c5146]">
-                    Company past orders stay on each company login. The menu below can still raise an invoice-later order.
-                  </p>
-                )}
 
             <div className="no-print sticky top-0 z-20 -mx-4 mt-6 border-b border-[#e4d5c3] bg-[#f3eadc]/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
               <div className="flex gap-2 overflow-x-auto pb-2" role="tablist" aria-label="Menu sections">
@@ -4840,7 +4854,7 @@ export default function OpsDesk({
 
         {session?.canAccessOpsTabs && tab === "supplier" ? <SupplierOrderPage supplier={supplierPage} /> : null}
 
-        {session?.canAccessOpsTabs && tab === "templates" ? <MenuTemplateEditor catalog={websiteCatalog} /> : null}
+        {session?.canAccessOpsTabs && tab === "suggested-menus" ? <SuggestedMenusPanel /> : null}
 
         {session?.canAccessOpsTabs && tab === "menu" ? (
           <>

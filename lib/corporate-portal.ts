@@ -1,5 +1,6 @@
 import { companyKey } from "@/lib/client-places";
 import { defaultModifierMap, MOCK_CATALOG, type MenuItem, type PriceVariant } from "@/lib/mock-data";
+import { coverageLabel, selectSuggestedMenus, type PastMenuLine, type SuggestedMenuTemplate } from "@/lib/suggested-menus";
 
 export const CORPORATE_COMPANIES = ["Biocomposits", "Leoni", "Codeweavers"] as const;
 
@@ -88,7 +89,8 @@ export interface MenuTemplate {
 }
 
 export interface MenuTierOption {
-  id: MenuTierId;
+  id: string;
+  tier: MenuTierId;
   label: string;
   blurb: string;
   lines: SuggestedLine[];
@@ -104,6 +106,7 @@ export interface TieredMenuPlan {
   pastOrderCount: number;
   pastLabel: string;
   suggestionSize: MenuSizeBracket;
+  fromSuggested: boolean;
   tiers: MenuTierOption[];
 }
 
@@ -650,15 +653,22 @@ function tierComparison(perPerson: number, usual: number): string {
   return `${gbpLabel(Math.abs(delta))} below the ${gbpLabel(usual)} usually spent per person.`;
 }
 
+function learnedExtras(lines: SuggestedLine[], learned: SuggestedMenu): SuggestedLine[] {
+  const names = new Set(lines.map((line) => line.name.trim().toLowerCase()));
+  return learned.lines.filter((line) => !names.has(line.name.trim().toLowerCase())).slice(0, 2);
+}
+
 /**
- * Builds Basic, Standard, and Deluxe menus from the local catalog.
- * Prices are the platter prices divided by the headcount. Nothing is sent to Wix.
+ * Builds buffet menus from saved suggested menus when they fit, otherwise from Sarah's templates.
+ * Prices stay on this desk. Nothing is sent to Wix.
  */
 export function buildMenuTiers(
   orders: HistoricalCorporateOrder[],
   requestedHeadcount: number,
   catalog: MenuItem[],
   templates?: MenuTemplate[] | null,
+  suggestedMenus?: SuggestedMenuTemplate[],
+  audience: "normal" | "corporate" = "corporate",
 ): TieredMenuPlan {
   const headcount = clampHeadcount(requestedHeadcount);
   const suggestionSize = nearestMenuSize(headcount);
@@ -674,6 +684,75 @@ export function buildMenuTiers(
     pastPerPerson > 0
       ? `Based on your previous orders (~${gbpLabel(pastPerPerson)} per person)`
       : "Based on your previous orders (no delivered orders yet)";
+  const learned = suggestMenu(history, headcount, catalog);
+  const pastByName = new Map<string, PastMenuLine>();
+  if (audience === "corporate") {
+    for (const order of history) {
+      const guests = order.headcount > 0 ? order.headcount : 1;
+      const seen = new Set<string>();
+      for (const line of order.lineItems) {
+        const key = line.name.trim().toLowerCase();
+        const current = pastByName.get(key) ?? { name: line.name, quantityPerGuest: 0, orderCount: 0, orderTotal: history.length };
+        if (!seen.has(key)) {
+          current.orderCount += 1;
+          seen.add(key);
+        }
+        current.quantityPerGuest += line.quantity / guests;
+        pastByName.set(key, current);
+      }
+    }
+  }
+  const pastLines = [...pastByName.values()].map((line) => ({
+    ...line,
+    quantityPerGuest: line.orderCount > 0 ? line.quantityPerGuest / line.orderCount : 0,
+  }));
+  const selected = selectSuggestedMenus({
+    menus: suggestedMenus ?? [],
+    audience,
+    guests: headcount,
+    pastLines,
+  });
+  if (selected.length > 0) {
+    const tiers = selected.map((menu) => {
+      const base: SuggestedLine[] = menu.items.map((item) => {
+        const match = findCatalogItem(catalog, item.name);
+        return {
+          catalogItemId: match?.id ?? "",
+          name: match?.name ?? item.name,
+          category: match?.category ?? "",
+          imageUrl: match?.imageUrl,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          reason: item.reason,
+        };
+      });
+      const lines = [...base, ...learnedExtras(base, learned)];
+      const total = moneyPounds(lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0));
+      const perPerson = headcount > 0 ? moneyPounds(total / headcount) : 0;
+      return {
+        id: menu.id,
+        tier: menu.tier,
+        label: `${menu.style}: ${menu.name}`,
+        blurb: `${coverageLabel(menu.coverage)} for ${headcount} people.`,
+        lines,
+        total,
+        perPerson,
+        comparison: tierComparison(perPerson, pastPerPerson),
+        adjustment: menu.note,
+      };
+    });
+    return {
+      headcount,
+      suggestionSize,
+      pastPerPerson,
+      pastOrderCount: history.length,
+      pastLabel: audience === "corporate"
+        ? `Saved suggested menus, checked against ${history.length} delivered ${history.length === 1 ? "order" : "orders"}.`
+        : "Saved suggested menus for a normal order.",
+      fromSuggested: true,
+      tiers,
+    };
+  }
 
   const tiers: MenuTierOption[] = (templates && templates.length > 0 ? templates : DEFAULT_MENU_TEMPLATES).map((tier) => {
     const picks = tier.sizes?.[suggestionSize] ?? tier.picks;
@@ -696,13 +775,15 @@ export function buildMenuTiers(
       });
     }
     const adjusted = weightTowardPastOrders(lines, picks, history, headcount, catalog, tier.label);
-    const total = moneyPounds(adjusted.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0));
+    const tierLines = [...adjusted.lines, ...learnedExtras(adjusted.lines, learned)];
+    const total = moneyPounds(tierLines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0));
     const perPerson = headcount > 0 ? moneyPounds(total / headcount) : 0;
     return {
       id: tier.id,
+      tier: tier.id,
       label: tier.label,
       blurb: tier.blurb,
-      lines: adjusted.lines,
+      lines: tierLines,
       total,
       perPerson,
       comparison: tierComparison(perPerson, pastPerPerson),
@@ -716,6 +797,7 @@ export function buildMenuTiers(
     pastPerPerson,
     pastOrderCount: history.length,
     pastLabel,
+    fromSuggested: false,
     tiers,
   };
 }

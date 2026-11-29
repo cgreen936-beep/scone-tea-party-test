@@ -43,6 +43,7 @@ yarn-error.log*
 
 # Ingredient desk saves are written at runtime. Export from the Ingredients page to keep a copy.
 /data/ingredient-desk-state.json
+/data/suggested-menus.json
 
 # typescript
 *.tsbuildinfo

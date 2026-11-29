@@ -292,3 +292,22 @@ export async function saveCorporateDeskToDatabase(marks: Record<string, unknown>
     error,
   };
 }
+
+export async function readSuggestedMenusFromDatabase(): Promise<{ ok: boolean; menus: unknown; error: string }> {
+  const response = await rest("suggested_menus?id=eq.library&select=payload");
+  if (!response?.ok) return { ok: false, menus: [], error: await publicDatabaseError(response) };
+  const rows = (await response.json()) as unknown;
+  if (!Array.isArray(rows) || rows.length === 0) return { ok: true, menus: [], error: "" };
+  const row = rows[0] as { payload?: unknown };
+  return { ok: true, menus: row.payload ?? [], error: "" };
+}
+
+export async function saveSuggestedMenusToDatabase(menus: unknown[]): Promise<DatabaseWrite> {
+  const response = await rest("suggested_menus?on_conflict=id", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ id: "library", payload: menus, updated_at: new Date().toISOString() }),
+  });
+  if (!response?.ok) return { ok: false, saved: 0, error: await publicDatabaseError(response) };
+  return { ok: true, saved: menus.length, error: "" };
+}
