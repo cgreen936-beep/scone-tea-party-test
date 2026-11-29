@@ -110,18 +110,24 @@ function InvoicePreview({ row, logo, onClose }: { row: DeskCorporateOrder; logo?
 
 function OrderCard({
   row,
+  logo,
+  showInvoice,
   onAccept,
   onCommit,
   onIssue,
   onView,
   onPayment,
+  onCloseInvoice,
 }: {
   row: DeskCorporateOrder;
+  logo?: string;
+  showInvoice: boolean;
   onAccept: (id: string) => void;
   onCommit: (id: string) => void;
   onIssue: (row: DeskCorporateOrder) => void;
   onView: (row: DeskCorporateOrder) => void;
   onPayment: (row: DeskCorporateOrder) => void;
+  onCloseInvoice: () => void;
 }) {
   const visible = row.lines.slice(0, 6);
   const hidden = row.lines.length - visible.length;
@@ -199,6 +205,7 @@ function OrderCard({
           {commitLabel(row)}
         </button>
       </div>
+      {showInvoice ? <InvoicePreview row={row} logo={logo} onClose={onCloseInvoice} /> : null}
     </article>
   );
 }
@@ -334,7 +341,6 @@ export default function CorporateOrdersPanel({
             ? `${visible.length} shown, newest first.`
             : `${visible.length} shown. Unaccepted first, then not pushed to Wix, then overdue, then newest first.`}
         </p>
-        {preview ? <InvoicePreview row={preview} logo={logo} onClose={() => setPreviewId("")} /> : null}
         {visible.length === 0 ? (
           <p className="text-sm text-[#5c5146]">No corporate orders match this filter.</p>
         ) : (
@@ -342,11 +348,14 @@ export default function CorporateOrdersPanel({
             <OrderCard
               key={row.id}
               row={row}
+              logo={logo}
+              showInvoice={preview?.id === row.id}
               onAccept={onAccept}
               onCommit={onCommit}
               onIssue={issue}
               onView={(item) => setPreviewId(item.id)}
               onPayment={payment}
+              onCloseInvoice={() => setPreviewId("")}
             />
           ))
         )}
