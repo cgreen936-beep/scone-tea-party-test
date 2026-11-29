@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { CatalogueItem, SupplyUnit } from "@/lib/costing";
+import DeskSaveStatus from "@/app/desk-save-status";
 import { syncIngredientDesk } from "@/lib/ingredient-desk-sync";
 import type { SupplierItem } from "@/lib/supplier-store";
 import { cupsDirectLinksFor } from "@/lib/cups-direct";
@@ -468,6 +469,7 @@ export default function IngredientsPanel({
   return (
     <div>
       <h2 className="text-lg font-semibold">{`Ingredients and stock and suppliers (${combined.length})`}</h2>
+      <DeskSaveStatus />
       {note ? (
         <p role="alert" className="mt-3 text-sm text-[#8a2b2b]">
           {note}

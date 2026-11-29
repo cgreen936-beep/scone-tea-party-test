@@ -19,6 +19,7 @@ import type { MenuItem, RecipeMatrixItem, UnifiedOrder } from "@/lib/mock-data";
 import { downloadDocumentPdf, downloadInvoicePdf } from "@/lib/invoice-pdf";
 import { deskOrderToInvoice, orderToInvoice, type InvoiceDocumentModel } from "@/lib/invoice-view";
 import { termsFor } from "@/lib/invoice-template-store";
+import DeskSaveStatus from "@/app/desk-save-status";
 import { InvoiceDocument, InvoiceTemplateButton } from "@/app/invoice-document";
 import { useCompanyAccounts } from "@/lib/company-registry";
 import { useClientPlaces } from "@/lib/client-places-store";
@@ -336,8 +337,9 @@ export default function CorporateAccountsPanel({
         <InvoiceTemplateButton companies={templateCompanies} />
         <h2 className="mt-4 text-xl font-semibold">Invoices (Issued & Overdue)</h2>
         <p className="mt-1 text-sm leading-6 text-[#5c5146]">
-          This book uses the same corporate invoice records as Corporate orders. Paid, unpaid, overdue, reissued, and Wix states stay together in this browser. Nothing is sent to Wix.
+          This book uses the same corporate invoice records as Corporate orders. Paid, unpaid, overdue, reissued, and Wix states stay together in this browser and are copied to the database when it is configured. Nothing is sent to Wix.
         </p>
+        <DeskSaveStatus />
         <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Invoice status">
           {(["ALL", "ISSUED", "OVERDUE", "PAID", "REISSUED"] as const).map((status) => {
             const filter = status === "ALL" ? "all" : status === "ISSUED" ? "issued" : status === "OVERDUE" ? "overdue" : status === "PAID" ? "paid" : "reissued";

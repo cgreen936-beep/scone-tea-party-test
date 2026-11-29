@@ -11,6 +11,7 @@ import { issueOrderMark, setOrderPayment, useOrderMarks } from "@/lib/corporate-
 import { deskOrderToInvoice } from "@/lib/invoice-view";
 import { downloadDocumentPdf } from "@/lib/invoice-pdf";
 import type { MenuItem, UnifiedOrder } from "@/lib/mock-data";
+import DeskSaveStatus from "@/app/desk-save-status";
 import { InvoiceDocument } from "@/app/invoice-document";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -280,8 +281,9 @@ export default function CorporateOrdersPanel({
     <section className="mt-6" aria-label="Corporate orders">
       <h2 className="text-xl font-semibold">Corporate orders</h2>
       <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
-        Corporate orders and the invoice book use the same saved records. Search matches company, invoice number, order reference, PO, amount, and status. With one company selected, unaccepted orders come first, then orders not pushed to Wix, then overdue orders, and the rest stay newest first. View invoice opens the branded invoice, with the saved address on Bill to and on Delivery or collection. Mark as paid and Mark as unpaid are saved in this browser. Nothing is sent to the live Wix site. Unpaid invoices become overdue the day after the due date. The desk date for that check is {shortDate(SESSION_TODAY)}.
+        Corporate orders and the invoice book use the same saved records. Search matches company, invoice number, order reference, PO, amount, and status. With one company selected, unaccepted orders come first, then orders not pushed to Wix, then overdue orders, and the rest stay newest first. View invoice opens the branded invoice, with the saved address on Bill to and on Delivery or collection. Mark as paid and Mark as unpaid are saved in this browser and copied to the database when it is configured. Nothing is sent to the live Wix site. Unpaid invoices become overdue the day after the due date. The desk date for that check is {shortDate(SESSION_TODAY)}.
       </p>
+      <DeskSaveStatus />
       {reviewNote ? (
         <p role="status" className="mt-3 rounded-md border border-[#b7d7c4] bg-[#f1faf4] px-3 py-2 text-sm text-[#1f6b45]">
           {reviewNote}

@@ -116,7 +116,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function write(next: readonly CorporateSubmission[]) {
+function write(next: readonly CorporateSubmission[], sync = true) {
   const list = next.slice(0, 40);
   cached = list.length > 0 ? list : EMPTY;
   const raw = JSON.stringify(cached);
@@ -128,6 +128,7 @@ function write(next: readonly CorporateSubmission[]) {
     /* The queue still updates in this tab when storage is blocked. */
   }
   listeners.forEach((listener) => listener());
+  if (sync) void import("@/lib/desk-remote-sync").then((mod) => mod.scheduleCorporateSync());
 }
 
 /** Server and the hydration render stay empty so saved orders cannot mismatch the HTML. */
@@ -141,6 +142,18 @@ export function corporateSubmissionsClient(): readonly CorporateSubmission[] {
 
 export function useCorporateSubmissions(): readonly CorporateSubmission[] {
   return useSyncExternalStore(subscribe, corporateSubmissionsClient, corporateSubmissionsServer);
+}
+
+export function replaceCorporateSubmissions(value: unknown) {
+  if (!Array.isArray(value)) {
+    write(EMPTY, false);
+    return;
+  }
+  const next = value.slice(0, 40).flatMap((entry) => {
+    const parsed = asSubmission(entry);
+    return parsed ? [parsed] : [];
+  });
+  write(next, false);
 }
 
 export function saveCorporateSubmission(order: UnifiedOrder) {

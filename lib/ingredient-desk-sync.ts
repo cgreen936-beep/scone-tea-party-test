@@ -1,5 +1,6 @@
 "use client";
 
+import { noteDatabaseSave, noteLocalSave } from "@/lib/desk-save-status";
 import { getDeskEdits, updateDeskEdits } from "@/lib/desk-persistence";
 import {
   ingredientDeskHasEdits,
@@ -48,18 +49,29 @@ export function applyIngredientDeskState(state: IngredientDeskState) {
   }));
 }
 
-/** Sends the browser copy to the ingredient file when this server can write it. */
-export async function syncIngredientDesk(): Promise<"file" | "memory" | "browser"> {
+function rememberWhere(where: string | undefined) {
+  if (where === "database") noteDatabaseSave();
+  else noteLocalSave();
+}
+
+/** Sends the browser copy to the database when it is configured, and to the ingredient file otherwise. */
+export async function syncIngredientDesk(): Promise<"database" | "file" | "memory" | "browser"> {
   try {
     const response = await fetch("/api/ingredient-desk", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(ingredientDeskPayload()),
     });
-    if (!response.ok) return "browser";
+    if (!response.ok) {
+      noteLocalSave();
+      return "browser";
+    }
     const body = (await response.json()) as { where?: string };
-    return body.where === "file" ? "file" : "memory";
+    rememberWhere(body.where);
+    if (body.where === "database" || body.where === "file" || body.where === "memory") return body.where;
+    return "memory";
   } catch {
+    noteLocalSave();
     return "browser";
   }
 }
@@ -70,19 +82,20 @@ export function ingredientSaveNote(where: "file" | "memory" | "browser", name: s
 }
 
 /** Keeps a saved file when this browser has no ingredient edits yet. Does not replace a browser copy. */
-export async function restoreIngredientDeskIfEmpty(): Promise<void> {
+export async function restoreIngredientDeskIfEmpty(): Promise<boolean> {
   if (browserHasIngredientEdits()) {
     await syncIngredientDesk();
-    return;
+    return false;
   }
   try {
     const response = await fetch("/api/ingredient-desk");
-    if (!response.ok) return;
-    const body = (await response.json()) as { state?: unknown };
+    if (!response.ok) return false;
+    const body = (await response.json()) as { state?: unknown; where?: string };
     const state = parseIngredientDeskState(body.state);
-    if (!state || !ingredientDeskHasEdits(state)) return;
+    if (!state || !ingredientDeskHasEdits(state)) return false;
     applyIngredientDeskState(state);
+    return body.where === "database";
   } catch {
-    /* The browser copy stays in place when the ingredient file cannot be read. */
+    return false;
   }
 }

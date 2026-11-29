@@ -880,7 +880,7 @@ export default function OpsDesk({
   useEffect(() => {
     if (restoredIngredients.current) return;
     restoredIngredients.current = true;
-    void import("@/lib/ingredient-desk-sync").then((mod) => mod.restoreIngredientDeskIfEmpty());
+    void import("@/lib/desk-remote-sync").then((mod) => mod.restoreSharedDesk());
   }, []);
   const supplierOrders = useSupplierOrders();
   const [settleNote, setSettleNote] = useState("");

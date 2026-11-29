@@ -82,7 +82,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function write(next: Readonly<Record<string, OrderMark>>) {
+function write(next: Readonly<Record<string, OrderMark>>, sync = true) {
   cached = Object.keys(next).length > 0 ? next : EMPTY;
   const raw = JSON.stringify(cached);
   cachedRaw = raw;
@@ -93,6 +93,7 @@ function write(next: Readonly<Record<string, OrderMark>>) {
     /* The marks still update in this tab when storage is blocked. */
   }
   listeners.forEach((listener) => listener());
+  if (sync) void import("@/lib/desk-remote-sync").then((mod) => mod.scheduleCorporateSync());
 }
 
 /** Server and the hydration render stay empty so saved marks cannot mismatch the HTML. */
@@ -116,6 +117,19 @@ export function saveOrderMark(id: string, patch: OrderMark) {
   if ("paidDate" in patch && !patch.paidDate) delete merged.paidDate;
   if ("issueDate" in patch && !patch.issueDate) delete merged.issueDate;
   write({ ...current, [key]: merged });
+}
+
+export function replaceOrderMarks(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    write(EMPTY, false);
+    return;
+  }
+  const next: Record<string, OrderMark> = {};
+  for (const [id, markValue] of Object.entries(value).slice(0, 200)) {
+    const mark = cleanMark(markValue);
+    if (id.trim() && mark) next[id.trim()] = mark;
+  }
+  write(Object.keys(next).length > 0 ? next : EMPTY, false);
 }
 
 export function orderMarkFor(id: string): OrderMark | undefined {

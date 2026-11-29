@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import DeskSaveStatus from "@/app/desk-save-status";
 import { addSupplierItem, removeSupplierItem, useSupplierItems } from "@/lib/supplier-store";
 
 const controlClass =
@@ -38,6 +39,7 @@ export function AddSupplierPanel({ onAdded }: { onAdded: (supplier: string) => v
   return (
     <section className="mt-6" aria-label="Add new supplier">
       <h2 className="text-xl font-semibold">Add new supplier</h2>
+      <DeskSaveStatus />
       <p className="mt-1 max-w-3xl text-sm leading-6 text-[#5c5146]">
         Enter the supplier and one item. A link for that supplier is added under Ordering and shopping lists. Paste the product page so the item can be ordered from there.
       </p>

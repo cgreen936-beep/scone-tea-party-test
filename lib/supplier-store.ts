@@ -58,7 +58,17 @@ function read(): SupplierItem[] {
   return cacheValue;
 }
 
-function publish(next: SupplierItem[]) {
+let supplierSyncTimer = 0;
+
+function scheduleSupplierSync() {
+  if (typeof window === "undefined") return;
+  window.clearTimeout(supplierSyncTimer);
+  supplierSyncTimer = window.setTimeout(() => {
+    void import("@/lib/desk-remote-sync").then((mod) => mod.syncSuppliers());
+  }, 400);
+}
+
+function publish(next: SupplierItem[], sync = true) {
   cacheValue = next.slice(0, 40);
   cacheRaw = JSON.stringify(cacheValue);
   try {
@@ -68,6 +78,7 @@ function publish(next: SupplierItem[]) {
     /* The list stays in memory for this tab. */
   }
   listeners.forEach((listener) => listener());
+  if (sync) scheduleSupplierSync();
 }
 
 export function useSupplierItems(): SupplierItem[] {
@@ -109,4 +120,33 @@ export function addSupplierItem(input: Omit<SupplierItem, "id">): SupplierItem {
 
 export function removeSupplierItem(id: string) {
   publish(read().filter((item) => item.id !== id));
+}
+
+export function currentSupplierItems(): SupplierItem[] {
+  return read();
+}
+
+export function replaceSupplierItems(value: unknown) {
+  if (!Array.isArray(value)) {
+    publish([], false);
+    return;
+  }
+  const next = value.slice(0, 40).flatMap((row) => {
+    if (!row || typeof row !== "object") return [];
+    const record = row as Partial<SupplierItem>;
+    const supplier = clean(record.supplier, 80);
+    const name = clean(record.name, 80);
+    const id = clean(record.id, 60);
+    const cost = Number(record.cost);
+    if (!supplier || !name || !id || !Number.isFinite(cost)) return [];
+    return [{
+      id,
+      supplier,
+      name,
+      packLabel: clean(record.packLabel, 80) || name,
+      cost: Math.round(Math.max(0, cost) * 100) / 100,
+      orderUrl: clean(record.orderUrl, 240),
+    }];
+  });
+  publish(next, false);
 }
